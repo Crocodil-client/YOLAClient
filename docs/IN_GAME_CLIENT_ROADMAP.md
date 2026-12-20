@@ -73,11 +73,33 @@ Test on the exact Minecraft version and Android device, then add a version compa
 
 ## Current blockers / unknowns
 
-- The exact Minecraft Bedrock version on the target phone is not known.
+- The first target is now fixed to the user's reported Minecraft Bedrock Android version 26.40. The exact installed package/build variant and Android device model are still unverified.
 - The internal Android implementation of Atlas and Flarial is not disclosed by the public references reviewed.
 - No verified native Android Minecraft integration module currently exists in this YOLA repository.
 - Runtime behavior has not yet been tested on a target device.
 
+## Version-specific target: Bedrock Android 26.40
+
+The user confirmed Minecraft Bedrock version **26.40** on Android as the first target.
+
+- Microsoft's 1.26.40 creator notes identify the stable `@minecraft/server` module as v2.9.0 and list beta modules separately. This is a world/behavior-pack scripting API, not a native Android client SDK:
+  - https://learn.microsoft.com/en-us/minecraft/creator/documents/update1.26.40?view=minecraft-bedrock-stable
+- Microsoft's multiplayer scripting documentation explicitly says Bedrock scripts run server-side, not client-side:
+  - https://learn.microsoft.com/en-us/minecraft/creator/documents/scripting/multiplayer-scripts?view=minecraft-bedrock-stable
+- The `CustomForm` API can show per-player forms with buttons, labels, toggles, dropdowns and sliders, but it requires a `Player` object from the supported scripting context. It is not a permanent floating ClickGUI overlay:
+  - https://learn.microsoft.com/en-us/minecraft/creator/scriptapi/minecraft/server-ui/customform?view=minecraft-bedrock-experimental
+- Microsoft documents JSON UI screen definitions and the `_ui_defs.json` resource-pack manifest mechanism:
+  - https://learn.microsoft.com/en-us/minecraft/creator/reference/content/jsonuireference/examples/jsonuicomponents/ui_screen?view=minecraft-bedrock-stable
+  - https://learn.microsoft.com/en-us/minecraft/creator/reference/content/jsonuireference/examples/jsonuicomponents/ui_defs?view=minecraft-bedrock-stable
+- Community Bedrock documentation warns that JSON UI is being deprecated in favor of Ore UI and that Ore UI is not editable by resource packs. This is a community-maintained warning, not proof that every JSON UI surface is unavailable in 26.40. Any prototype must be tested on the target client:
+  - https://wiki.bedrock.dev/json-ui/json-ui-intro.html
+
+### 26.40 feasibility decision
+
+The official APIs reviewed provide supported add-on UI and server/world scripting capabilities, but they do not document a general-purpose client-side Android SDK for injecting a persistent native module menu into arbitrary Bedrock sessions. A resource-pack JSON UI prototype may be worth a controlled compatibility experiment, but it must not be represented as an Atlas/Flarial-equivalent native client until it is verified in-game.
+
+Do not assume the user's 26.40 install has a particular Android ABI or package build based on the human-readable version alone. Record the actual device model, Android version, Minecraft package/build information, and test results before choosing any binary integration strategy.
+
 ## Immediate next milestone
 
-Complete Phase 1 as a technical feasibility report for one exact Android Bedrock build before replacing `OverlayService` or removing the existing working overlay.
+Run a controlled 26.40 Android feasibility test for the supported extension surfaces, while preserving the current YOLA overlay baseline. Do not replace `OverlayService` or claim native in-game functionality until an in-game proof has been demonstrated on the target device.
