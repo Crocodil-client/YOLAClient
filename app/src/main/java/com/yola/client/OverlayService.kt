@@ -1,5 +1,6 @@
 package com.yola.client
 
+import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -9,18 +10,19 @@ import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
-import android.os.BatteryManager
-import android.os.Build
-import android.os.IBinder
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import android.view.Surface
+import android.os.BatteryManager
+import android.os.IBinder
+import android.os.SystemClock
+import android.os.StatFs
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.Chronometer
 import android.widget.LinearLayout
 import android.widget.TextClock
 import android.widget.TextView
@@ -36,14 +38,14 @@ class OverlayService : Service(), SensorEventListener {
     }
 
     private lateinit var wm: WindowManager
+    private lateinit var sensorManager: SensorManager
     private val views = mutableListOf<View>()
     private var menu: LinearLayout? = null
     private var menuVisible = false
-    private val prefs by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
-    private lateinit var sensorManager: SensorManager
     private var compassView: TextView? = null
     private val rotationMatrix = FloatArray(9)
     private val orientation = FloatArray(3)
+    private val prefs by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
 
     private val accent: Int
         get() = when (prefs.getString("theme", "purple")) {
@@ -69,14 +71,14 @@ class OverlayService : Service(), SensorEventListener {
     }
 
     private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
             val channel = NotificationChannel(CHANNEL_ID, "YOLA overlay", NotificationManager.IMPORTANCE_LOW)
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
     }
 
     private fun buildNotification(): Notification {
-        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        val builder = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
             Notification.Builder(this, CHANNEL_ID)
         } else {
             Notification.Builder(this)
@@ -88,7 +90,7 @@ class OverlayService : Service(), SensorEventListener {
             .build()
     }
 
-    private fun params(gravity: Int, flags: Int): WindowManager.LayoutParams =
+    private fun windowParams(gravity: Int, flags: Int): WindowManager.LayoutParams =
         WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -102,112 +104,191 @@ class OverlayService : Service(), SensorEventListener {
         views.add(view)
     }
 
+    private fun enabled(key: String, default: Boolean = false) = prefs.getBoolean(key, default)
+
     private fun panelText(text: String, size: Float = 12f): TextView = TextView(this).apply {
         this.text = text
         textSize = size
         setTextColor(Color.WHITE)
         gravity = Gravity.CENTER
-        setPadding(dp(11), dp(7), dp(11), dp(7))
-        background = GradientDrawable().apply {
-            val alpha = (prefs.getFloat("hud_opacity", .92f).coerceIn(.25f, 1f) * 255).toInt()
-            setColor((alpha shl 24) or 0x001B1627)
-            cornerRadius = dp(prefs.getFloat("panel_radius", 12f).coerceIn(4f, 26f)).toFloat()
-            if (prefs.getBoolean("hud_panels", true)) setStroke(dp(1), accent)
-        }
+        setPadding(dp(10), dp(7), dp(10), dp(7))
+        background = if (enabled("hud_panels", true)) {
+            GradientDrawable().apply {
+                val alpha = (prefs.getFloat("hud_opacity", .92f).coerceIn(.25f, 1f) * 255).toInt()
+                setColor((alpha shl 24) or 0x001B1627)
+                cornerRadius = dp(prefs.getFloat("panel_radius", 12f).coerceIn(4f, 26f)).toFloat()
+                setStroke(dp(1), accent)
+            }
+        } else null
     }
 
-    private fun hudText(text: String, size: Float = 13f): TextView = TextView(this).apply {
+    private fun plainHudText(text: String, size: Float = 13f): TextView = TextView(this).apply {
         this.text = text
         textSize = size
         setTextColor(Color.WHITE)
         setShadowLayer(dp(3).toFloat(), 0f, 1f, Color.BLACK)
-        setPadding(dp(3), dp(2), dp(3), dp(2))
+        setPadding(dp(4), dp(3), dp(4), dp(3))
     }
 
-    private fun enabled(key: String, default: Boolean = true) = prefs.getBoolean(key, default)
-
-    private fun renderOverlay() {
-        if (::sensorManager.isInitialized) sensorManager.unregisterListener(this)
-        compassView = null
-        removeViews()
-        val scale = prefs.getFloat("hud_scale", 1f).coerceIn(0.6f, 1.8f)
-        val margin = dp(prefs.getFloat("hud_margin", 14f).coerceIn(0f, 48f))
+    private fun addHudWidget(key: String, view: View, gravity: Int, defaultX: Int, defaultY: Int, editMode: Boolean) {
         val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-
-        if (enabled("watermark")) {
-            val mark = panelText(prefs.getString("custom_label", "YOLA CLIENT") ?: "YOLA CLIENT", 12f * scale)
-            add(mark, params(Gravity.TOP or Gravity.START, flags).apply {
-                x = margin
-                y = margin
-            })
+            if (editMode) 0 else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        val layout = windowParams(gravity, flags).apply {
+            x = prefs.getInt("pos_" + key + "_x", defaultX)
+            y = prefs.getInt("pos_" + key + "_y", defaultY)
         }
 
-        if (enabled("clock", false)) {
+        if (editMode) {
+            view.background = GradientDrawable().apply {
+                setColor(0x332F2541)
+                cornerRadius = dp(7).toFloat()
+                setStroke(dp(1), accent)
+            }
+            var initialX = 0
+            var initialY = 0
+            var downX = 0f
+            var downY = 0f
+            val invertX = gravity and Gravity.RIGHT == Gravity.RIGHT
+            val invertY = gravity and Gravity.BOTTOM == Gravity.BOTTOM
+            view.setOnTouchListener { _, event ->
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        initialX = layout.x
+                        initialY = layout.y
+                        downX = event.rawX
+                        downY = event.rawY
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = (event.rawX - downX).roundToInt()
+                        val dy = (event.rawY - downY).roundToInt()
+                        layout.x = initialX + if (invertX) -dx else dx
+                        layout.y = initialY + if (invertY) -dy else dy
+                        try { wm.updateViewLayout(view, layout) } catch (_: Exception) {}
+                        true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        prefs.edit().putInt("pos_" + key + "_x", layout.x)
+                            .putInt("pos_" + key + "_y", layout.y).apply()
+                        true
+                    }
+                    else -> true
+                }
+            }
+        }
+        add(view, layout)
+    }
+
+    private fun renderOverlay() {
+        sensorManager.unregisterListener(this)
+        compassView = null
+        removeViews()
+
+        val scale = prefs.getFloat("hud_scale", 1f).coerceIn(.6f, 1.8f)
+        val margin = dp(prefs.getFloat("hud_margin", 14f).coerceIn(0f, 48f))
+        val editMode = enabled("hud_edit_mode")
+
+        if (enabled("watermark", true)) {
+            val mark = panelText(prefs.getString("custom_label", "YOLA CLIENT") ?: "YOLA CLIENT", 12f * scale)
+            addHudWidget("watermark", mark, Gravity.TOP or Gravity.START, margin, margin, editMode)
+        }
+
+        if (enabled("clock")) {
             val clock = TextClock(this).apply {
                 format24Hour = "HH:mm:ss"
                 format12Hour = "h:mm:ss a"
                 textSize = 14f * scale
                 setTextColor(Color.WHITE)
                 setShadowLayer(dp(3).toFloat(), 0f, 1f, Color.BLACK)
-                setPadding(dp(4), dp(3), dp(4), dp(3))
+                setPadding(dp(5), dp(4), dp(5), dp(4))
             }
-            add(clock, params(Gravity.TOP or Gravity.START, flags).apply {
-                x = margin
-                y = margin + dp(38f * scale)
-            })
+            addHudWidget("clock", clock, Gravity.TOP or Gravity.START, margin, margin + dp(38f * scale), editMode)
         }
 
-        if (enabled("compass", false)) {
+        if (enabled("date")) {
+            val date = TextClock(this).apply {
+                format24Hour = "EEE, dd MMM"
+                format12Hour = "EEE, dd MMM"
+                textSize = 11f * scale
+                setTextColor(0xFFE4DDF0.toInt())
+                setPadding(dp(5), dp(4), dp(5), dp(4))
+            }
+            addHudWidget("date", date, Gravity.TOP or Gravity.START, margin, margin + dp(67f * scale), editMode)
+        }
+
+        if (enabled("battery")) {
+            val batteryIntent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val total = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+            val percent = if (level >= 0 && total > 0) level * 100 / total else null
+            val tempTenths = batteryIntent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1
+            val temp = if (tempTenths >= 0) "  " + (tempTenths / 10f) + "°C" else ""
+            val battery = panelText(if (percent != null) "BATTERY  " + percent + "%" + temp else "BATTERY  —", 11f * scale)
+            addHudWidget("battery", battery, Gravity.TOP or Gravity.START, margin, margin + dp(96f * scale), editMode)
+        }
+
+        if (enabled("compass")) {
             val compass = panelText("COMPASS  N", 11f * scale)
             compassView = compass
-            add(compass, params(Gravity.TOP or Gravity.START, flags).apply {
-                x = margin
-                y = margin + dp(if (enabled("clock", false) && enabled("battery", false)) 102f * scale else if (enabled("clock", false) || enabled("battery", false)) 70f * scale else 38f * scale)
-            })
+            addHudWidget("compass", compass, Gravity.TOP or Gravity.START, margin, margin + dp(126f * scale), editMode)
             sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)?.let {
                 sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_UI)
             }
         }
 
-        if (enabled("battery", false)) {
-            val batteryIntent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-            val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
-            val total = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
-            val percent = if (level >= 0 && total > 0) (level * 100 / total) else null
-            val battery = panelText(if (percent != null) "BATTERY  $percent%" else "BATTERY  —", 11f * scale)
-            add(battery, params(Gravity.TOP or Gravity.START, flags).apply {
-                x = margin
-                y = margin + dp(if (enabled("clock", false)) 70f * scale else 38f * scale)
-            })
+        if (enabled("device_info")) {
+            val activityManager = getSystemService(ACTIVITY_SERVICE) as ActivityManager
+            val memory = ActivityManager.MemoryInfo()
+            activityManager.getMemoryInfo(memory)
+            val ramFree = memory.availMem / (1024L * 1024L)
+            val ramTotal = memory.totalMem / (1024L * 1024L)
+            val stat = StatFs(filesDir.absolutePath)
+            val storageFree = stat.availableBytes / (1024L * 1024L * 1024L)
+            val storageTotal = stat.totalBytes / (1024L * 1024L * 1024L)
+            val info = panelText("RAM FREE  " + ramFree + "/" + ramTotal + " MB\nSTORAGE FREE  " + storageFree + "/" + storageTotal + " GB", 10f * scale)
+            info.gravity = Gravity.START
+            addHudWidget("device_info", info, Gravity.TOP or Gravity.START, margin, margin + dp(158f * scale), editMode)
         }
 
-        if (enabled("arraylist")) {
-            val labels = buildList {
-                if (enabled("crosshair")) add("Crosshair")
-                if (enabled("watermark")) add("Watermark")
-                if (enabled("clock", false)) add("Clock")
-                if (enabled("battery", false)) add("Battery")
-                if (enabled("compass", false)) add("Compass")
-                if (enabled("arraylist")) add("ArrayList")
+        if (enabled("stopwatch")) {
+            val timer = Chronometer(this).apply {
+                textSize = 13f * scale
+                setTextColor(Color.WHITE)
+                setPadding(dp(7), dp(5), dp(7), dp(5))
+                base = SystemClock.elapsedRealtime()
+                start()
             }
-            val list = panelText(labels.joinToString(separator = "\n"), 11f * scale)
-            list.gravity = Gravity.END
-            add(list, params(Gravity.TOP or Gravity.END, flags).apply {
-                x = margin
-                y = margin
-            })
+            addHudWidget("stopwatch", timer, Gravity.TOP or Gravity.START, margin, margin + dp(206f * scale), editMode)
         }
 
-        if (enabled("crosshair")) {
-            val crosshair = hudText(
+        if (enabled("arraylist", true)) {
+            val labels = buildList {
+                if (enabled("crosshair", true)) add("Crosshair")
+                if (enabled("watermark", true)) add("Watermark")
+                if (enabled("clock")) add("Clock")
+                if (enabled("date")) add("Date")
+                if (enabled("battery")) add("Battery")
+                if (enabled("compass")) add("Compass")
+                if (enabled("device_info")) add("Device Info")
+                if (enabled("stopwatch")) add("Stopwatch")
+                if (enabled("arraylist", true)) add("ArrayList")
+            }
+            val list = panelText(labels.joinToString("\n"), 11f * scale)
+            list.gravity = Gravity.END
+            addHudWidget("arraylist", list, Gravity.TOP or Gravity.END, margin, margin, editMode)
+        }
+
+        if (enabled("crosshair", true)) {
+            val crosshair = plainHudText(
                 when (prefs.getString("crosshair_style", "plus")) {
                     "dot" -> "•"
                     "x" -> "×"
                     "circle" -> "⊙"
+                    "square" -> "□"
+                    "diamond" -> "◇"
                     else -> "+"
                 },
-                prefs.getFloat("crosshair_size", 1f) * 30f
+                prefs.getFloat("crosshair_size", 1f).coerceIn(.5f, 2f) * 30f
             ).apply {
                 setTextColor(when (prefs.getString("crosshair_color", "accent")) {
                     "white" -> Color.WHITE
@@ -217,25 +298,27 @@ class OverlayService : Service(), SensorEventListener {
                     "gold" -> Color.rgb(255, 198, 65)
                     else -> accent
                 })
-                if (prefs.getBoolean("crosshair_glow", true)) setShadowLayer(dp(9).toFloat(), 0f, 0f, currentTextColor)
+                if (enabled("crosshair_glow", true)) setShadowLayer(dp(9).toFloat(), 0f, 0f, currentTextColor)
                 gravity = Gravity.CENTER
             }
-            add(crosshair, params(Gravity.CENTER, flags))
+            addHudWidget("crosshair", crosshair, Gravity.CENTER, 0, 0, editMode)
         }
 
-        createFloatingButton(margin)
+        if (enabled("show_floating_button", true)) createFloatingButton(margin)
         if (menuVisible) showMenu()
     }
 
     private fun createFloatingButton(margin: Int) {
         val button = panelText("Y", 19f).apply {
+            setTextColor(Color.WHITE)
             setPadding(dp(15), dp(10), dp(15), dp(10))
             background = GradientDrawable().apply {
                 setColor(accent)
                 cornerRadius = dp(28).toFloat()
             }
+            elevation = dp(8).toFloat()
         }
-        val layout = params(Gravity.TOP or Gravity.END, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE).apply {
+        val layout = windowParams(Gravity.TOP or Gravity.END, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE).apply {
             x = prefs.getInt("button_x", margin)
             y = prefs.getInt("button_y", dp(180f))
         }
@@ -255,7 +338,7 @@ class OverlayService : Service(), SensorEventListener {
                 MotionEvent.ACTION_MOVE -> {
                     layout.x = (startX - (event.rawX - downX)).roundToInt()
                     layout.y = (startY + (event.rawY - downY)).roundToInt()
-                    wm.updateViewLayout(button, layout)
+                    try { wm.updateViewLayout(button, layout) } catch (_: Exception) {}
                     true
                 }
                 MotionEvent.ACTION_UP -> {
@@ -278,7 +361,7 @@ class OverlayService : Service(), SensorEventListener {
         if (menu != null) return
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(15), dp(13), dp(15), dp(13))
+            setPadding(dp(14), dp(12), dp(14), dp(12))
             background = GradientDrawable().apply {
                 setColor(0xF51A1425.toInt())
                 cornerRadius = dp(18).toFloat()
@@ -286,13 +369,17 @@ class OverlayService : Service(), SensorEventListener {
             }
         }
         panel.addView(panelText("YOLA CLIENT  •  CLICKGUI", 13f))
-        panel.addView(menuSubtitle("VISUAL MODULES"))
-        addMenuToggle(panel, "Crosshair", "crosshair")
-        addMenuToggle(panel, "Watermark", "watermark")
-        addMenuToggle(panel, "ArrayList", "arraylist")
-        addMenuToggle(panel, "Clock", "clock", false)
-        addMenuToggle(panel, "Battery", "battery", false)
-        addMenuToggle(panel, "Compass", "compass", false)
+        panel.addView(menuSubtitle("VISUAL"))
+        addMenuToggle(panel, "Crosshair", "crosshair", true)
+        addMenuToggle(panel, "Watermark", "watermark", true)
+        addMenuToggle(panel, "ArrayList", "arraylist", true)
+        panel.addView(menuSubtitle("DEVICE"))
+        addMenuToggle(panel, "Clock", "clock")
+        addMenuToggle(panel, "Date", "date")
+        addMenuToggle(panel, "Battery", "battery")
+        addMenuToggle(panel, "Compass", "compass")
+        addMenuToggle(panel, "Device Info", "device_info")
+        addMenuToggle(panel, "Stopwatch", "stopwatch")
         val close = panelText("CLOSE", 12f)
         close.setOnClickListener {
             menuVisible = false
@@ -300,22 +387,22 @@ class OverlayService : Service(), SensorEventListener {
         }
         panel.addView(close, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         menu = panel
-        add(panel, params(Gravity.CENTER, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE))
+        add(panel, windowParams(Gravity.CENTER, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE))
     }
 
     private fun menuSubtitle(text: String): TextView = TextView(this).apply {
         this.text = text
         textSize = 10f
         setTextColor(0xFFB8A8D6.toInt())
-        setPadding(dp(5), dp(10), dp(5), dp(4))
+        setPadding(dp(5), dp(9), dp(5), dp(3))
     }
 
-    private fun addMenuToggle(panel: LinearLayout, label: String, key: String, default: Boolean = true) {
+    private fun addMenuToggle(panel: LinearLayout, label: String, key: String, default: Boolean = false) {
         val row = TextView(this).apply {
-            textSize = 14f
+            textSize = 13f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), dp(10), dp(10), dp(10))
+            setPadding(dp(10), dp(9), dp(10), dp(9))
             background = GradientDrawable().apply {
                 setColor(0x332F2541)
                 cornerRadius = dp(8).toFloat()
@@ -326,8 +413,8 @@ class OverlayService : Service(), SensorEventListener {
                 menuVisible = true
             }
         }
-        row.text = "$label    " + if (enabled(key, default)) "● ON" else "○ OFF"
-        panel.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+        row.text = label + "    " + if (enabled(key, default)) "● ON" else "○ OFF"
+        panel.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(3) })
     }
 
     private fun hideMenu() {
@@ -355,16 +442,22 @@ class OverlayService : Service(), SensorEventListener {
         SensorManager.getOrientation(rotationMatrix, orientation)
         val degrees = ((Math.toDegrees(orientation[0].toDouble()).toInt() + 360) % 360)
         val direction = when (((degrees + 22) / 45) % 8) {
-            0 -> "N"; 1 -> "NE"; 2 -> "E"; 3 -> "SE"
-            4 -> "S"; 5 -> "SW"; 6 -> "W"; else -> "NW"
+            0 -> "N"
+            1 -> "NE"
+            2 -> "E"
+            3 -> "SE"
+            4 -> "S"
+            5 -> "SW"
+            6 -> "W"
+            else -> "NW"
         }
-        compassView?.text = "COMPASS  $direction  $degrees°"
+        compassView?.text = "COMPASS  " + direction + "  " + degrees + "°"
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
     override fun onDestroy() {
-        if (::sensorManager.isInitialized) sensorManager.unregisterListener(this)
+        sensorManager.unregisterListener(this)
         compassView = null
         removeViews()
         super.onDestroy()
