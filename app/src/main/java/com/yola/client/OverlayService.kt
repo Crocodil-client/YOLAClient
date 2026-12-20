@@ -12,6 +12,11 @@ import android.graphics.drawable.GradientDrawable
 import android.os.BatteryManager
 import android.os.Build
 import android.os.IBinder
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.view.Surface
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -22,7 +27,7 @@ import android.widget.TextView
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-class OverlayService : Service() {
+class OverlayService : Service(), SensorEventListener {
     companion object {
         const val ACTION_REFRESH = "com.yola.client.REFRESH_OVERLAY"
         private const val CHANNEL_ID = "yola_overlay"
@@ -35,6 +40,10 @@ class OverlayService : Service() {
     private var menu: LinearLayout? = null
     private var menuVisible = false
     private val prefs by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
+    private lateinit var sensorManager: SensorManager
+    private var compassView: TextView? = null
+    private val rotationMatrix = FloatArray(9)
+    private val orientation = FloatArray(3)
 
     private val accent: Int
         get() = when (prefs.getString("theme", "purple")) {
@@ -48,6 +57,7 @@ class OverlayService : Service() {
     override fun onCreate() {
         super.onCreate()
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        sensorManager = getSystemService(SENSOR_SERVICE) as SensorManager
         createNotificationChannel()
         startForeground(NOTIFICATION_ID, buildNotification())
         renderOverlay()
@@ -99,9 +109,10 @@ class OverlayService : Service() {
         gravity = Gravity.CENTER
         setPadding(dp(11), dp(7), dp(11), dp(7))
         background = GradientDrawable().apply {
-            setColor(0xE91B1627.toInt())
-            cornerRadius = dp(11).toFloat()
-            setStroke(dp(1), accent)
+            val alpha = (prefs.getFloat("hud_opacity", .92f).coerceIn(.25f, 1f) * 255).toInt()
+            setColor((alpha shl 24) or 0x001B1627)
+            cornerRadius = dp(prefs.getFloat("panel_radius", 12f).coerceIn(4f, 26f)).toFloat()
+            if (prefs.getBoolean("hud_panels", true)) setStroke(dp(1), accent)
         }
     }
 
@@ -145,6 +156,18 @@ class OverlayService : Service() {
             })
         }
 
+        if (enabled("compass", false)) {
+            val compass = panelText("COMPASS  N", 11f * scale)
+            compassView = compass
+            add(compass, params(Gravity.TOP or Gravity.START, flags).apply {
+                x = margin
+                y = margin + dp(if (enabled("clock", false) && enabled("battery", false)) 102f * scale else if (enabled("clock", false) || enabled("battery", false)) 70f * scale else 38f * scale)
+            })
+            sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)?.let {
+                sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_UI)
+            }
+        }
+
         if (enabled("battery", false)) {
             val batteryIntent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
             val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
@@ -163,6 +186,7 @@ class OverlayService : Service() {
                 if (enabled("watermark")) add("Watermark")
                 if (enabled("clock", false)) add("Clock")
                 if (enabled("battery", false)) add("Battery")
+                if (enabled("compass", false)) add("Compass")
                 if (enabled("arraylist")) add("ArrayList")
             }
             val list = panelText(labels.joinToString(separator = "\n"), 11f * scale)
@@ -183,7 +207,15 @@ class OverlayService : Service() {
                 },
                 prefs.getFloat("crosshair_size", 1f) * 30f
             ).apply {
-                setTextColor(accent)
+                setTextColor(when (prefs.getString("crosshair_color", "accent")) {
+                    "white" -> Color.WHITE
+                    "cyan" -> Color.CYAN
+                    "lime" -> Color.GREEN
+                    "pink" -> Color.MAGENTA
+                    "gold" -> Color.rgb(255, 198, 65)
+                    else -> accent
+                })
+                if (prefs.getBoolean("crosshair_glow", true)) setShadowLayer(dp(9).toFloat(), 0f, 0f, currentTextColor)
                 gravity = Gravity.CENTER
             }
             add(crosshair, params(Gravity.CENTER, flags))
@@ -258,6 +290,7 @@ class OverlayService : Service() {
         addMenuToggle(panel, "ArrayList", "arraylist")
         addMenuToggle(panel, "Clock", "clock", false)
         addMenuToggle(panel, "Battery", "battery", false)
+        addMenuToggle(panel, "Compass", "compass", false)
         val close = panelText("CLOSE", 12f)
         close.setOnClickListener {
             menuVisible = false
@@ -314,7 +347,23 @@ class OverlayService : Service() {
     private fun dp(value: Float): Int = (value * resources.displayMetrics.density).roundToInt()
     private fun dp(value: Int): Int = dp(value.toFloat())
 
+    override fun onSensorChanged(event: SensorEvent?) {
+        if (event?.sensor?.type != Sensor.TYPE_ROTATION_VECTOR) return
+        SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
+        SensorManager.getOrientation(rotationMatrix, orientation)
+        val degrees = ((Math.toDegrees(orientation[0].toDouble()).toInt() + 360) % 360)
+        val direction = when (((degrees + 22) / 45) % 8) {
+            0 -> "N"; 1 -> "NE"; 2 -> "E"; 3 -> "SE"
+            4 -> "S"; 5 -> "SW"; 6 -> "W"; else -> "NW"
+        }
+        compassView?.text = "COMPASS  $direction  $degrees°"
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+
     override fun onDestroy() {
+        if (::sensorManager.isInitialized) sensorManager.unregisterListener(this)
+        compassView = null
         removeViews()
         super.onDestroy()
     }
