@@ -5,6 +5,8 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Color
@@ -43,6 +45,14 @@ class OverlayService : Service(), SensorEventListener {
     private var menu: LinearLayout? = null
     private var menuVisible = false
     private var compassView: TextView? = null
+    private var batteryView: TextView? = null
+    private var batteryReceiverRegistered = false
+    private var stopwatchBaseElapsedRealtime = 0L
+    private val batteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            updateBatteryWidget(intent)
+        }
+    }
     private val rotationMatrix = FloatArray(9)
     private val orientation = FloatArray(3)
     private val prefs by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
@@ -58,6 +68,7 @@ class OverlayService : Service(), SensorEventListener {
 
     override fun onCreate() {
         super.onCreate()
+        stopwatchBaseElapsedRealtime = SystemClock.elapsedRealtime()
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         sensorManager = getSystemService(SENSOR_SERVICE) as SensorManager
         createNotificationChannel()
@@ -179,9 +190,34 @@ class OverlayService : Service(), SensorEventListener {
         add(view, layout)
     }
 
+    private fun updateBatteryWidget(intent: Intent?) {
+        val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val total = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+        val percent = if (level >= 0 && total > 0) level * 100 / total else null
+        val tempTenths = intent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1
+        val temperature = if (tempTenths >= 0) "  " + (tempTenths / 10f) + "°C" else ""
+        batteryView?.text = if (percent != null) "BATTERY  " + percent + "%" + temperature else "BATTERY  —"
+    }
+
+    private fun registerBatteryUpdates() {
+        val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+        updateBatteryWidget(registerReceiver(null, filter))
+        registerReceiver(batteryReceiver, filter)
+        batteryReceiverRegistered = true
+    }
+
+    private fun unregisterBatteryUpdates() {
+        if (batteryReceiverRegistered) {
+            try { unregisterReceiver(batteryReceiver) } catch (_: Exception) {}
+            batteryReceiverRegistered = false
+        }
+        batteryView = null
+    }
+
     private fun renderOverlay() {
         sensorManager.unregisterListener(this)
         compassView = null
+        unregisterBatteryUpdates()
         removeViews()
 
         val scale = prefs.getFloat("hud_scale", 1f).coerceIn(.6f, 1.8f)
@@ -217,14 +253,10 @@ class OverlayService : Service(), SensorEventListener {
         }
 
         if (enabled("battery")) {
-            val batteryIntent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-            val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
-            val total = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
-            val percent = if (level >= 0 && total > 0) level * 100 / total else null
-            val tempTenths = batteryIntent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1
-            val temp = if (tempTenths >= 0) "  " + (tempTenths / 10f) + "°C" else ""
-            val battery = panelText(if (percent != null) "BATTERY  " + percent + "%" + temp else "BATTERY  —", 11f * scale)
+            val battery = panelText("BATTERY  —", 11f * scale)
+            batteryView = battery
             addHudWidget("battery", battery, Gravity.TOP or Gravity.START, margin, margin + dp(96f * scale), editMode)
+            registerBatteryUpdates()
         }
 
         if (enabled("compass")) {
@@ -255,7 +287,7 @@ class OverlayService : Service(), SensorEventListener {
                 textSize = 13f * scale
                 setTextColor(Color.WHITE)
                 setPadding(dp(7), dp(5), dp(7), dp(5))
-                base = SystemClock.elapsedRealtime()
+                base = stopwatchBaseElapsedRealtime
                 start()
             }
             addHudWidget("stopwatch", timer, Gravity.TOP or Gravity.START, margin, margin + dp(206f * scale), editMode)
@@ -426,6 +458,7 @@ class OverlayService : Service(), SensorEventListener {
     }
 
     private fun removeViews() {
+        unregisterBatteryUpdates()
         views.toList().forEach { view ->
             try { wm.removeView(view) } catch (_: Exception) {}
         }
