@@ -5,9 +5,11 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
+import android.os.BatteryManager
 import android.os.Build
 import android.os.IBinder
 import android.view.Gravity
@@ -15,7 +17,9 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
+import android.widget.TextClock
 import android.widget.TextView
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 class OverlayService : Service() {
@@ -23,20 +27,23 @@ class OverlayService : Service() {
         const val ACTION_REFRESH = "com.yola.client.REFRESH_OVERLAY"
         private const val CHANNEL_ID = "yola_overlay"
         private const val NOTIFICATION_ID = 4101
+        private const val PREFS = "yola_settings"
     }
 
     private lateinit var wm: WindowManager
     private val views = mutableListOf<View>()
-    private var button: TextView? = null
     private var menu: LinearLayout? = null
     private var menuVisible = false
+    private val prefs by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
 
-    private val prefs by lazy { getSharedPreferences("yola_settings", MODE_PRIVATE) }
-    private val purple get() = when (prefs.getString("theme", "purple")) {
-        "blue" -> Color.rgb(62, 139, 255)
-        "red" -> Color.rgb(242, 76, 105)
-        else -> Color.rgb(155, 109, 255)
-    }
+    private val accent: Int
+        get() = when (prefs.getString("theme", "purple")) {
+            "blue" -> Color.rgb(68, 145, 255)
+            "red" -> Color.rgb(242, 76, 105)
+            "green" -> Color.rgb(70, 205, 145)
+            "amber" -> Color.rgb(255, 181, 71)
+            else -> Color.rgb(155, 109, 255)
+        }
 
     override fun onCreate() {
         super.onCreate()
@@ -59,8 +66,11 @@ class OverlayService : Service() {
     }
 
     private fun buildNotification(): Notification {
-        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-            Notification.Builder(this, CHANNEL_ID) else Notification.Builder(this)
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, CHANNEL_ID)
+        } else {
+            Notification.Builder(this)
+        }
         return builder.setContentTitle("YOLA Client")
             .setContentText("Визуальный HUD активен")
             .setSmallIcon(android.R.drawable.ic_menu_view)
@@ -68,108 +78,156 @@ class OverlayService : Service() {
             .build()
     }
 
-    private fun baseParams(gravity: Int, flags: Int): WindowManager.LayoutParams =
+    private fun params(gravity: Int, flags: Int): WindowManager.LayoutParams =
         WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             flags,
             PixelFormat.TRANSLUCENT
-        ).apply {
-            this.gravity = gravity
-        }
+        ).apply { this.gravity = gravity }
 
-    private fun add(view: View, params: WindowManager.LayoutParams) {
-        wm.addView(view, params)
+    private fun add(view: View, layout: WindowManager.LayoutParams) {
+        wm.addView(view, layout)
         views.add(view)
     }
 
-    private fun chip(text: String, size: Float = 13f): TextView = TextView(this).apply {
+    private fun panelText(text: String, size: Float = 12f): TextView = TextView(this).apply {
         this.text = text
         textSize = size
         setTextColor(Color.WHITE)
         gravity = Gravity.CENTER
-        setPadding(dp(12), dp(8), dp(12), dp(8))
+        setPadding(dp(11), dp(7), dp(11), dp(7))
         background = GradientDrawable().apply {
-            setColor(0xEE211A30.toInt())
-            cornerRadius = dp(12).toFloat()
-            setStroke(dp(1), purple)
+            setColor(0xE91B1627.toInt())
+            cornerRadius = dp(11).toFloat()
+            setStroke(dp(1), accent)
         }
     }
 
+    private fun hudText(text: String, size: Float = 13f): TextView = TextView(this).apply {
+        this.text = text
+        textSize = size
+        setTextColor(Color.WHITE)
+        setShadowLayer(dp(3).toFloat(), 0f, 1f, Color.BLACK)
+        setPadding(dp(3), dp(2), dp(3), dp(2))
+    }
+
+    private fun enabled(key: String, default: Boolean = true) = prefs.getBoolean(key, default)
+
     private fun renderOverlay() {
         removeViews()
-        if (!prefs.getBoolean("service_enabled", true) && !prefs.getBoolean("service_started_once", false)) {
-            // Service may be started before the activity preference write completes.
-        }
         val scale = prefs.getFloat("hud_scale", 1f).coerceIn(0.6f, 1.8f)
         val margin = dp(prefs.getFloat("hud_margin", 14f).coerceIn(0f, 48f))
-        val crosshair = prefs.getBoolean("crosshair", true)
-        val watermark = prefs.getBoolean("watermark", true)
-        val arrayList = prefs.getBoolean("arraylist", true)
+        val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
 
-        if (watermark) {
-            val mark = chip("YOLA CLIENT", 12f * scale)
-            add(mark, baseParams(Gravity.TOP or Gravity.START, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE).apply {
+        if (enabled("watermark")) {
+            val mark = panelText(prefs.getString("custom_label", "YOLA CLIENT") ?: "YOLA CLIENT", 12f * scale)
+            add(mark, params(Gravity.TOP or Gravity.START, flags).apply {
                 x = margin
                 y = margin
             })
         }
-        if (arrayList) {
-            val modules = buildList {
-                if (crosshair) add("Crosshair")
-                add("Watermark")
-                add("ArrayList")
-            }.joinToString("\\n")
-            val list = chip(modules, 11f * scale)
-            add(list, baseParams(Gravity.TOP or Gravity.END, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE).apply {
+
+        if (enabled("clock", false)) {
+            val clock = TextClock(this).apply {
+                format24Hour = "HH:mm:ss"
+                format12Hour = "h:mm:ss a"
+                textSize = 14f * scale
+                setTextColor(Color.WHITE)
+                setShadowLayer(dp(3).toFloat(), 0f, 1f, Color.BLACK)
+                setPadding(dp(4), dp(3), dp(4), dp(3))
+            }
+            add(clock, params(Gravity.TOP or Gravity.START, flags).apply {
+                x = margin
+                y = margin + dp(38f * scale)
+            })
+        }
+
+        if (enabled("battery", false)) {
+            val batteryIntent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val total = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+            val percent = if (level >= 0 && total > 0) (level * 100 / total) else null
+            val battery = panelText(if (percent != null) "BATTERY  $percent%" else "BATTERY  —", 11f * scale)
+            add(battery, params(Gravity.TOP or Gravity.START, flags).apply {
+                x = margin
+                y = margin + dp(if (enabled("clock", false)) 70f * scale else 38f * scale)
+            })
+        }
+
+        if (enabled("arraylist")) {
+            val labels = buildList {
+                if (enabled("crosshair")) add("Crosshair")
+                if (enabled("watermark")) add("Watermark")
+                if (enabled("clock", false)) add("Clock")
+                if (enabled("battery", false)) add("Battery")
+                if (enabled("arraylist")) add("ArrayList")
+            }
+            val list = panelText(labels.joinToString(separator = "\n"), 11f * scale)
+            list.gravity = Gravity.END
+            add(list, params(Gravity.TOP or Gravity.END, flags).apply {
                 x = margin
                 y = margin
             })
         }
-        if (crosshair) {
-            val aim = chip("+", 28f * scale)
-            add(aim, baseParams(Gravity.CENTER, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE))
+
+        if (enabled("crosshair")) {
+            val crosshair = hudText(
+                when (prefs.getString("crosshair_style", "plus")) {
+                    "dot" -> "•"
+                    "x" -> "×"
+                    "circle" -> "⊙"
+                    else -> "+"
+                },
+                prefs.getFloat("crosshair_size", 1f) * 30f
+            ).apply {
+                setTextColor(accent)
+                gravity = Gravity.CENTER
+            }
+            add(crosshair, params(Gravity.CENTER, flags))
         }
+
         createFloatingButton(margin)
         if (menuVisible) showMenu()
     }
 
     private fun createFloatingButton(margin: Int) {
-        val b = chip("Y", 19f).apply {
+        val button = panelText("Y", 19f).apply {
             setPadding(dp(15), dp(10), dp(15), dp(10))
             background = GradientDrawable().apply {
-                setColor(purple)
+                setColor(accent)
                 cornerRadius = dp(28).toFloat()
             }
         }
-        button = b
-        val params = baseParams(Gravity.TOP or Gravity.END, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE).apply {
-            x = margin
-            y = dp(180f)
+        val layout = params(Gravity.TOP or Gravity.END, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE).apply {
+            x = prefs.getInt("button_x", margin)
+            y = prefs.getInt("button_y", dp(180f))
         }
         var startX = 0
         var startY = 0
-        var downRawX = 0f
-        var downRawY = 0f
-        b.setOnTouchListener { _, event ->
+        var downX = 0f
+        var downY = 0f
+        button.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
-                    startX = params.x
-                    startY = params.y
-                    downRawX = event.rawX
-                    downRawY = event.rawY
+                    startX = layout.x
+                    startY = layout.y
+                    downX = event.rawX
+                    downY = event.rawY
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    params.x = startX - (event.rawX - downRawX).roundToInt()
-                    params.y = startY + (event.rawY - downRawY).roundToInt()
-                    wm.updateViewLayout(b, params)
+                    layout.x = (startX - (event.rawX - downX)).roundToInt()
+                    layout.y = (startY + (event.rawY - downY)).roundToInt()
+                    wm.updateViewLayout(button, layout)
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    val dx = kotlin.math.abs(event.rawX - downRawX)
-                    val dy = kotlin.math.abs(event.rawY - downRawY)
+                    val dx = abs(event.rawX - downX)
+                    val dy = abs(event.rawY - downY)
+                    prefs.edit().putInt("button_x", layout.x).putInt("button_y", layout.y).apply()
                     if (dx < dp(8) && dy < dp(8)) {
                         menuVisible = !menuVisible
                         if (menuVisible) showMenu() else hideMenu()
@@ -179,47 +237,62 @@ class OverlayService : Service() {
                 else -> true
             }
         }
-        add(b, params)
+        add(button, layout)
     }
 
     private fun showMenu() {
         if (menu != null) return
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(12))
+            setPadding(dp(15), dp(13), dp(15), dp(13))
             background = GradientDrawable().apply {
-                setColor(0xF21A1425.toInt())
+                setColor(0xF51A1425.toInt())
                 cornerRadius = dp(18).toFloat()
-                setStroke(dp(1), purple)
+                setStroke(dp(1), accent)
             }
         }
-        panel.addView(chip("YOLA CLIENT  •  CLICKGUI", 13f))
+        panel.addView(panelText("YOLA CLIENT  •  CLICKGUI", 13f))
+        panel.addView(menuSubtitle("VISUAL MODULES"))
         addMenuToggle(panel, "Crosshair", "crosshair")
         addMenuToggle(panel, "Watermark", "watermark")
         addMenuToggle(panel, "ArrayList", "arraylist")
-        val close = chip("CLOSE", 12f)
-        close.setOnClickListener { menuVisible = false; hideMenu() }
+        addMenuToggle(panel, "Clock", "clock", false)
+        addMenuToggle(panel, "Battery", "battery", false)
+        val close = panelText("CLOSE", 12f)
+        close.setOnClickListener {
+            menuVisible = false
+            hideMenu()
+        }
         panel.addView(close, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         menu = panel
-        add(panel, baseParams(Gravity.CENTER, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE))
+        add(panel, params(Gravity.CENTER, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE))
     }
 
-    private fun addMenuToggle(panel: LinearLayout, label: String, key: String) {
+    private fun menuSubtitle(text: String): TextView = TextView(this).apply {
+        this.text = text
+        textSize = 10f
+        setTextColor(0xFFB8A8D6.toInt())
+        setPadding(dp(5), dp(10), dp(5), dp(4))
+    }
+
+    private fun addMenuToggle(panel: LinearLayout, label: String, key: String, default: Boolean = true) {
         val row = TextView(this).apply {
             textSize = 14f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(12), dp(12), dp(12))
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = GradientDrawable().apply {
+                setColor(0x332F2541)
+                cornerRadius = dp(8).toFloat()
+            }
             setOnClickListener {
-                val next = !prefs.getBoolean(key, true)
-                prefs.edit().putBoolean(key, next).apply()
+                prefs.edit().putBoolean(key, !enabled(key, default)).apply()
                 renderOverlay()
                 menuVisible = true
             }
         }
-        fun updateLabel() { row.text = "$label: " + if (prefs.getBoolean(key, true)) "ON" else "OFF" }
-        updateLabel()
-        panel.addView(row, LinearLayout.LayoutParams(-1, -2))
+        row.text = "$label    " + if (enabled(key, default)) "● ON" else "○ OFF"
+        panel.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
     }
 
     private fun hideMenu() {
@@ -236,7 +309,6 @@ class OverlayService : Service() {
         }
         views.clear()
         menu = null
-        button = null
     }
 
     private fun dp(value: Float): Int = (value * resources.displayMetrics.density).roundToInt()
