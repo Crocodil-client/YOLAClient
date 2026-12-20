@@ -33,6 +33,11 @@ class MainActivity : ComponentActivity() {
             var crosshair by remember { mutableStateOf(prefs.getBoolean("crosshair", true)) }
             var watermark by remember { mutableStateOf(prefs.getBoolean("watermark", true)) }
             var arrayList by remember { mutableStateOf(prefs.getBoolean("arraylist", true)) }
+            var clock by remember { mutableStateOf(prefs.getBoolean("clock", false)) }
+            var battery by remember { mutableStateOf(prefs.getBoolean("battery", false)) }
+            var crosshairStyle by remember { mutableStateOf(prefs.getString("crosshair_style", "plus") ?: "plus") }
+            var crosshairSize by remember { mutableFloatStateOf(prefs.getFloat("crosshair_size", 1f)) }
+            var customLabel by remember { mutableStateOf(prefs.getString("custom_label", "YOLA CLIENT") ?: "YOLA CLIENT") }
             var language by remember { mutableStateOf(prefs.getString("language", "Русский") ?: "Русский") }
             var theme by remember { mutableStateOf(prefs.getString("theme", "purple") ?: "purple") }
             var hudScale by remember { mutableFloatStateOf(prefs.getFloat("hud_scale", 1f)) }
@@ -159,7 +164,7 @@ class MainActivity : ComponentActivity() {
                         item {
                             Section(if (en) "THEMES" else "ТЕМЫ") {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    listOf("purple", "blue", "red").forEach { item ->
+                                    listOf("purple", "blue", "red", "green", "amber").forEach { item ->
                                         FilterChip(
                                             selected = theme == item,
                                             onClick = {
