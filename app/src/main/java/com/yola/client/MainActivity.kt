@@ -119,7 +119,7 @@ private fun YolaApp(
         prefs.edit().putFloat(key, value).apply()
     }
     fun saveProfile(slot: String) {
-        prefs.edit()
+        val editor = prefs.edit()
             .putBoolean(slot + "_crosshair", crosshair).putBoolean(slot + "_watermark", watermark)
             .putBoolean(slot + "_arraylist", arrayList).putBoolean(slot + "_clock", clock)
             .putBoolean(slot + "_battery", battery).putBoolean(slot + "_compass", compass)
@@ -129,7 +129,23 @@ private fun YolaApp(
             .putFloat(slot + "_crosshair_size", crosshairSize).putString(slot + "_custom_label", customLabel)
             .putFloat(slot + "_hud_scale", hudScale).putFloat(slot + "_hud_margin", hudMargin)
             .putFloat(slot + "_hud_opacity", panelOpacity).putFloat(slot + "_panel_radius", panelRadius)
-            .putBoolean(slot + "_hud_panels", hudPanels).putBoolean(slot + "_crosshair_glow", crosshairGlow).apply()
+            .putBoolean(slot + "_hud_panels", hudPanels).putBoolean(slot + "_crosshair_glow", crosshairGlow)
+            .putBoolean(slot + "_hud_edit_mode", editMode)
+            .putBoolean(slot + "_show_floating_button", floatingButton)
+
+        val widgetKeys = listOf("watermark", "clock", "date", "battery", "compass", "device_info", "stopwatch", "arraylist", "crosshair")
+        widgetKeys.forEach { key ->
+            listOf("x", "y").forEach { axis ->
+                val sourceKey = "pos_" + key + "_" + axis
+                if (prefs.contains(sourceKey)) editor.putInt(slot + "_" + sourceKey, prefs.getInt(sourceKey, 0))
+                else editor.remove(slot + "_" + sourceKey)
+            }
+        }
+        listOf("button_x", "button_y").forEach { sourceKey ->
+            if (prefs.contains(sourceKey)) editor.putInt(slot + "_" + sourceKey, prefs.getInt(sourceKey, 0))
+            else editor.remove(slot + "_" + sourceKey)
+        }
+        editor.apply()
         message = if (en) "Saved " + slot.uppercase() else "Сохранён " + slot.uppercase()
     }
     fun loadProfile(slot: String) {
@@ -153,7 +169,10 @@ private fun YolaApp(
         panelRadius = prefs.getFloat(slot + "_panel_radius", panelRadius)
         hudPanels = prefs.getBoolean(slot + "_hud_panels", hudPanels)
         crosshairGlow = prefs.getBoolean(slot + "_crosshair_glow", crosshairGlow)
-        prefs.edit().putBoolean("crosshair", crosshair).putBoolean("watermark", watermark)
+        editMode = prefs.getBoolean(slot + "_hud_edit_mode", editMode)
+        floatingButton = prefs.getBoolean(slot + "_show_floating_button", floatingButton)
+
+        val editor = prefs.edit().putBoolean("crosshair", crosshair).putBoolean("watermark", watermark)
             .putBoolean("arraylist", arrayList).putBoolean("clock", clock).putBoolean("battery", battery)
             .putBoolean("compass", compass).putBoolean("date", date).putBoolean("device_info", deviceInfo)
             .putBoolean("stopwatch", stopwatch).putString("theme", theme)
@@ -161,7 +180,24 @@ private fun YolaApp(
             .putFloat("crosshair_size", crosshairSize).putString("custom_label", customLabel)
             .putFloat("hud_scale", hudScale).putFloat("hud_margin", hudMargin)
             .putFloat("hud_opacity", panelOpacity).putFloat("panel_radius", panelRadius)
-            .putBoolean("hud_panels", hudPanels).putBoolean("crosshair_glow", crosshairGlow).apply()
+            .putBoolean("hud_panels", hudPanels).putBoolean("crosshair_glow", crosshairGlow)
+            .putBoolean("hud_edit_mode", editMode).putBoolean("show_floating_button", floatingButton)
+
+        val widgetKeys = listOf("watermark", "clock", "date", "battery", "compass", "device_info", "stopwatch", "arraylist", "crosshair")
+        widgetKeys.forEach { key ->
+            listOf("x", "y").forEach { axis ->
+                val targetKey = "pos_" + key + "_" + axis
+                val profileKey = slot + "_" + targetKey
+                if (prefs.contains(profileKey)) editor.putInt(targetKey, prefs.getInt(profileKey, 0))
+                else editor.remove(targetKey)
+            }
+        }
+        listOf("button_x", "button_y").forEach { targetKey ->
+            val profileKey = slot + "_" + targetKey
+            if (prefs.contains(profileKey)) editor.putInt(targetKey, prefs.getInt(profileKey, 0))
+            else editor.remove(targetKey)
+        }
+        editor.apply()
         message = if (en) "Loaded " + slot.uppercase() else "Загружен " + slot.uppercase()
         refresh()
     }
@@ -287,7 +323,7 @@ private fun YolaApp(
                             }
                             item {
                                 Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                                    StatCard("6", if (en) "HUD widgets" else "HUD-модулей", accent, Modifier.weight(1f))
+                                    StatCard("9", if (en) "HUD widgets" else "HUD-модулей", accent, Modifier.weight(1f))
                                     StatCard("5", if (en) "Color themes" else "Цветовых тем", accent, Modifier.weight(1f))
                                     StatCard("2", if (en) "Languages" else "Языка", accent, Modifier.weight(1f))
                                 }
@@ -312,7 +348,7 @@ private fun YolaApp(
                                     ModuleSwitch("Battery", if (en) "Android battery percentage" else "Процент заряда Android", battery, accent) { battery = it; saveBool("battery", it) }
                                     ModuleSwitch("Compass", if (en) "Device magnetic heading" else "Направление по датчикам устройства", compass, accent) { compass = it; saveBool("compass", it) }
                                     ModuleSwitch("Date", if (en) "Current device date" else "Текущая дата устройства", date, accent) { date = it; saveBool("date", it) }
-                                    ModuleSwitch("Device Info", if (en) "Available RAM and app storage" else "Свободная RAM и хранилище приложения", deviceInfo, accent) { deviceInfo = it; saveBool("device_info", it) }
+                                    ModuleSwitch("Device Info", if (en) "Android RAM and data-volume space" else "Свободная RAM и место на разделе данных Android", deviceInfo, accent) { deviceInfo = it; saveBool("device_info", it) }
                                     ModuleSwitch("Stopwatch", if (en) "Overlay session timer" else "Таймер сессии overlay", stopwatch, accent) { stopwatch = it; saveBool("stopwatch", it) }
                                 }
                             }
@@ -339,7 +375,11 @@ private fun YolaApp(
                                     Slider(value = hudScale, onValueChange = { hudScale = it; saveFloat("hud_scale", it) }, onValueChangeFinished = { refresh() }, valueRange = .6f..1.8f)
                                     SliderLabel(if (en) "Screen edge margin" else "Отступ от края", hudMargin.toInt().toString() + " dp")
                                     Slider(value = hudMargin, onValueChange = { hudMargin = it; saveFloat("hud_margin", it) }, onValueChangeFinished = { refresh() }, valueRange = 0f..48f)
-                                    Text(if (en) "The Y button itself can be dragged on screen." else "Саму кнопку Y можно перетаскивать прямо по экрану.", color = Muted, fontSize = 11.sp)
+                                    Text(
+                                        if (en) "Enable HUD edit mode in Style → Panel finish, then drag each widget directly on screen."
+                                        else "Включи «Редактор позиций HUD» в разделе «Стиль → Оформление панелей», затем перетаскивай каждый виджет прямо на экране.",
+                                        color = Muted, fontSize = 11.sp
+                                    )
                                 }
                             }
                         }
@@ -466,9 +506,22 @@ private fun YolaApp(
                                 SectionCard(if (en) "MAINTENANCE" else "СБРОС И ИНФОРМАЦИЯ", accent) {
                                     OutlinedButton(onClick = {
                                         prefs.edit().remove("button_x").remove("button_y").apply()
-                                        message = if (en) "Button position reset. Restart overlay to apply." else "Позиция кнопки сброшена. Перезапусти overlay."
+                                        refresh()
+                                        message = if (en) "Floating button position reset." else "Позиция плавающей кнопки сброшена."
                                     }, modifier = Modifier.fillMaxWidth()) {
                                         Text(if (en) "RESET FLOATING BUTTON POSITION" else "СБРОСИТЬ ПОЗИЦИЮ КНОПКИ")
+                                    }
+                                    OutlinedButton(onClick = {
+                                        val editor = prefs.edit().remove("button_x").remove("button_y")
+                                        listOf("watermark", "clock", "date", "battery", "compass", "device_info", "stopwatch", "arraylist", "crosshair")
+                                            .forEach { key ->
+                                                editor.remove("pos_" + key + "_x").remove("pos_" + key + "_y")
+                                            }
+                                        editor.apply()
+                                        refresh()
+                                        message = if (en) "All HUD widget positions reset." else "Позиции всех HUD-виджетов сброшены."
+                                    }, modifier = Modifier.fillMaxWidth()) {
+                                        Text(if (en) "RESET ALL HUD POSITIONS" else "СБРОСИТЬ ВСЕ ПОЗИЦИИ HUD")
                                     }
                                     Text("Minecraft package: com.mojang.minecraftpe", color = Muted, fontSize = 11.sp)
                                     Text(
