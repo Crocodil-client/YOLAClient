@@ -60,8 +60,9 @@ class MainActivity : ComponentActivity() {
                     stopService(Intent(this@MainActivity, OverlayService::class.java))
                 },
                 refreshOverlay = {
-                    if (Settings.canDrawOverlays(this@MainActivity)) {
-                        startService(Intent(this@MainActivity, OverlayService::class.java).setAction(OverlayService.ACTION_REFRESH))
+                    if (Settings.canDrawOverlays(this@MainActivity) && prefs.getBoolean("service_enabled", false)) {
+                        val refreshIntent = Intent(this@MainActivity, OverlayService::class.java).setAction(OverlayService.ACTION_REFRESH)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(refreshIntent) else startService(refreshIntent)
                     }
                 }
             )
@@ -86,6 +87,12 @@ private fun YolaApp(
     var clock by remember { mutableStateOf(prefs.getBoolean("clock", false)) }
     var battery by remember { mutableStateOf(prefs.getBoolean("battery", false)) }
     var compass by remember { mutableStateOf(prefs.getBoolean("compass", false)) }
+    var date by remember { mutableStateOf(prefs.getBoolean("date", false)) }
+    var deviceInfo by remember { mutableStateOf(prefs.getBoolean("device_info", false)) }
+    var stopwatch by remember { mutableStateOf(prefs.getBoolean("stopwatch", false)) }
+    var editMode by remember { mutableStateOf(prefs.getBoolean("hud_edit_mode", false)) }
+    var floatingButton by remember { mutableStateOf(prefs.getBoolean("show_floating_button", true)) }
+    var profile by remember { mutableStateOf("profile_1") }
     var crosshairStyle by remember { mutableStateOf(prefs.getString("crosshair_style", "plus") ?: "plus") }
     var crosshairSize by remember { mutableFloatStateOf(prefs.getFloat("crosshair_size", 1f)) }
     var crosshairColor by remember { mutableStateOf(prefs.getString("crosshair_color", "accent") ?: "accent") }
@@ -110,6 +117,53 @@ private fun YolaApp(
     }
     fun saveFloat(key: String, value: Float) {
         prefs.edit().putFloat(key, value).apply()
+    }
+    fun saveProfile(slot: String) {
+        prefs.edit()
+            .putBoolean(slot + "_crosshair", crosshair).putBoolean(slot + "_watermark", watermark)
+            .putBoolean(slot + "_arraylist", arrayList).putBoolean(slot + "_clock", clock)
+            .putBoolean(slot + "_battery", battery).putBoolean(slot + "_compass", compass)
+            .putBoolean(slot + "_date", date).putBoolean(slot + "_device_info", deviceInfo)
+            .putBoolean(slot + "_stopwatch", stopwatch).putString(slot + "_theme", theme)
+            .putString(slot + "_crosshair_style", crosshairStyle).putString(slot + "_crosshair_color", crosshairColor)
+            .putFloat(slot + "_crosshair_size", crosshairSize).putString(slot + "_custom_label", customLabel)
+            .putFloat(slot + "_hud_scale", hudScale).putFloat(slot + "_hud_margin", hudMargin)
+            .putFloat(slot + "_hud_opacity", panelOpacity).putFloat(slot + "_panel_radius", panelRadius)
+            .putBoolean(slot + "_hud_panels", hudPanels).putBoolean(slot + "_crosshair_glow", crosshairGlow).apply()
+        message = if (en) "Saved " + slot.uppercase() else "Сохранён " + slot.uppercase()
+    }
+    fun loadProfile(slot: String) {
+        crosshair = prefs.getBoolean(slot + "_crosshair", crosshair)
+        watermark = prefs.getBoolean(slot + "_watermark", watermark)
+        arrayList = prefs.getBoolean(slot + "_arraylist", arrayList)
+        clock = prefs.getBoolean(slot + "_clock", clock)
+        battery = prefs.getBoolean(slot + "_battery", battery)
+        compass = prefs.getBoolean(slot + "_compass", compass)
+        date = prefs.getBoolean(slot + "_date", date)
+        deviceInfo = prefs.getBoolean(slot + "_device_info", deviceInfo)
+        stopwatch = prefs.getBoolean(slot + "_stopwatch", stopwatch)
+        theme = prefs.getString(slot + "_theme", theme) ?: theme
+        crosshairStyle = prefs.getString(slot + "_crosshair_style", crosshairStyle) ?: crosshairStyle
+        crosshairColor = prefs.getString(slot + "_crosshair_color", crosshairColor) ?: crosshairColor
+        crosshairSize = prefs.getFloat(slot + "_crosshair_size", crosshairSize)
+        customLabel = prefs.getString(slot + "_custom_label", customLabel) ?: customLabel
+        hudScale = prefs.getFloat(slot + "_hud_scale", hudScale)
+        hudMargin = prefs.getFloat(slot + "_hud_margin", hudMargin)
+        panelOpacity = prefs.getFloat(slot + "_hud_opacity", panelOpacity)
+        panelRadius = prefs.getFloat(slot + "_panel_radius", panelRadius)
+        hudPanels = prefs.getBoolean(slot + "_hud_panels", hudPanels)
+        crosshairGlow = prefs.getBoolean(slot + "_crosshair_glow", crosshairGlow)
+        prefs.edit().putBoolean("crosshair", crosshair).putBoolean("watermark", watermark)
+            .putBoolean("arraylist", arrayList).putBoolean("clock", clock).putBoolean("battery", battery)
+            .putBoolean("compass", compass).putBoolean("date", date).putBoolean("device_info", deviceInfo)
+            .putBoolean("stopwatch", stopwatch).putString("theme", theme)
+            .putString("crosshair_style", crosshairStyle).putString("crosshair_color", crosshairColor)
+            .putFloat("crosshair_size", crosshairSize).putString("custom_label", customLabel)
+            .putFloat("hud_scale", hudScale).putFloat("hud_margin", hudMargin)
+            .putFloat("hud_opacity", panelOpacity).putFloat("panel_radius", panelRadius)
+            .putBoolean("hud_panels", hudPanels).putBoolean("crosshair_glow", crosshairGlow).apply()
+        message = if (en) "Loaded " + slot.uppercase() else "Загружен " + slot.uppercase()
+        refresh()
     }
     fun applyPreset(preset: String) {
         when (preset) {
@@ -257,12 +311,15 @@ private fun YolaApp(
                                     ModuleSwitch("Clock", if (en) "Live Android device clock" else "Часы устройства в реальном времени", clock, accent) { clock = it; saveBool("clock", it) }
                                     ModuleSwitch("Battery", if (en) "Android battery percentage" else "Процент заряда Android", battery, accent) { battery = it; saveBool("battery", it) }
                                     ModuleSwitch("Compass", if (en) "Device magnetic heading" else "Направление по датчикам устройства", compass, accent) { compass = it; saveBool("compass", it) }
+                                    ModuleSwitch("Date", if (en) "Current device date" else "Текущая дата устройства", date, accent) { date = it; saveBool("date", it) }
+                                    ModuleSwitch("Device Info", if (en) "Available RAM and app storage" else "Свободная RAM и хранилище приложения", deviceInfo, accent) { deviceInfo = it; saveBool("device_info", it) }
+                                    ModuleSwitch("Stopwatch", if (en) "Overlay session timer" else "Таймер сессии overlay", stopwatch, accent) { stopwatch = it; saveBool("stopwatch", it) }
                                 }
                             }
                             item {
                                 SectionCard(if (en) "CROSSHAIR LAB" else "ЛАБОРАТОРИЯ ПРИЦЕЛА", accent) {
                                     Text(if (en) "Shape" else "Форма", color = Muted, fontSize = 12.sp)
-                                    ChoiceRow(listOf("plus", "dot", "x", "circle"), crosshairStyle, accent) {
+                                    ChoiceRow(listOf("plus", "dot", "x", "circle", "square", "diamond"), crosshairStyle, accent) {
                                         crosshairStyle = it; prefs.edit().putString("crosshair_style", it).apply(); refresh()
                                     }
                                     SliderLabel(if (en) "Size" else "Размер", (crosshairSize * 100).toInt().toString() + "%")
@@ -306,6 +363,12 @@ private fun YolaApp(
                                 SectionCard(if (en) "PANEL FINISH" else "ОФОРМЛЕНИЕ ПАНЕЛЕЙ", accent) {
                                     ModuleSwitch(if (en) "HUD glass panels" else "Стеклянные панели HUD", if (en) "Dark translucent backgrounds" else "Тёмный полупрозрачный фон", hudPanels, accent) {
                                         hudPanels = it; saveBool("hud_panels", it)
+                                    }
+                                    ModuleSwitch(if (en) "HUD edit mode" else "Редактор позиций HUD", if (en) "Drag widgets directly on screen" else "Перетаскивай элементы прямо на экране", editMode, accent) {
+                                        editMode = it; saveBool("hud_edit_mode", it)
+                                    }
+                                    ModuleSwitch(if (en) "Floating Y button" else "Плавающая кнопка Y", if (en) "Show or hide overlay launcher" else "Показывать или скрывать кнопку запуска", floatingButton, accent) {
+                                        floatingButton = it; saveBool("show_floating_button", it)
                                     }
                                     SliderLabel(if (en) "Panel opacity" else "Непрозрачность панелей", (panelOpacity * 100).toInt().toString() + "%")
                                     Slider(value = panelOpacity, onValueChange = { panelOpacity = it; saveFloat("hud_opacity", it) }, onValueChangeFinished = { refresh() }, valueRange = .25f..1f)
@@ -380,6 +443,21 @@ private fun YolaApp(
                                             },
                                             modifier = Modifier.weight(1f)
                                         ) { Text(if (en) "LOAD" else "ЗАГРУЗИТЬ") }
+                                    }
+                                    if (message.isNotEmpty()) Text(message, color = accent, fontSize = 11.sp)
+                                }
+                            }
+                            item {
+                                SectionCard(if (en) "PROFILES" else "ПРОФИЛИ", accent) {
+                                    Text(if (en) "Save three independent HUD layouts and themes." else "Сохраняй три независимых набора HUD и оформления.", color = Muted, fontSize = 11.sp)
+                                    ChoiceRow(listOf("profile_1", "profile_2", "profile_3"), profile, accent) { profile = it }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Button(onClick = { saveProfile(profile) }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = accent)) {
+                                            Text(if (en) "SAVE SLOT" else "СОХРАНИТЬ")
+                                        }
+                                        OutlinedButton(onClick = { loadProfile(profile) }, modifier = Modifier.weight(1f)) {
+                                            Text(if (en) "LOAD SLOT" else "ЗАГРУЗИТЬ")
+                                        }
                                     }
                                     if (message.isNotEmpty()) Text(message, color = accent, fontSize = 11.sp)
                                 }
