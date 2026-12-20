@@ -92,8 +92,11 @@ class MainActivity : ComponentActivity() {
 private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(18.dp)).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp), content = content
-    ) { Text(title, color = Violet, fontSize = 13.sp) }
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(title, color = Violet, fontSize = 13.sp)
+        content()
+    }
 }
 
 @Composable
