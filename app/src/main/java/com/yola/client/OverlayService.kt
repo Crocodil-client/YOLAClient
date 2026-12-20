@@ -127,6 +127,8 @@ class OverlayService : Service(), SensorEventListener {
     private fun enabled(key: String, default: Boolean = true) = prefs.getBoolean(key, default)
 
     private fun renderOverlay() {
+        if (::sensorManager.isInitialized) sensorManager.unregisterListener(this)
+        compassView = null
         removeViews()
         val scale = prefs.getFloat("hud_scale", 1f).coerceIn(0.6f, 1.8f)
         val margin = dp(prefs.getFloat("hud_margin", 14f).coerceIn(0f, 48f))
