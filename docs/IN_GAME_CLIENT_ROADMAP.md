@@ -1,105 +1,69 @@
-# In-Game Client Feasibility and Android Roadmap
+# YOLA Android Launcher and In-Game Client Roadmap
 
-## Goal
+## Product requirement
 
-Move YOLA from a separate Android overlay to a Minecraft Bedrock Android client with an in-game menu and HUD. Android is the first target because the current YOLA application is an Android/Kotlin project. Windows support is out of scope for this first phase.
+YOLA must be a **standalone Android launcher application**, not a mod that has to be imported into LeviLauncher and not an Android overlay. The user opens YOLA Launcher, sees the Minecraft installation, and starts Minecraft from YOLA.
 
-## Verified current state
+The first reported target is Minecraft Bedrock Android 1.26.40. The exact device model and installed package build still need real-device verification.
 
-- The app is a Kotlin/Jetpack Compose Android application.
-- `AndroidManifest.xml` requests `SYSTEM_ALERT_WINDOW` and registers `OverlayService`.
-- `OverlayService` creates views using `WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY`.
-- The README explicitly states that YOLA does not read Minecraft screen/game memory/world state or modify Minecraft files.
-- Therefore, the existing overlay implementation is not an in-game Minecraft renderer and cannot become one by changing its visual styling alone.
+## Current implementation after the launcher reset
 
-## Findings from public references
+The `main` application is Kotlin + Jetpack Compose and has its own Android application ID: `com.yola.client`.
 
-1. Atlas describes itself as a mobile Bedrock launcher that launches Minecraft with its own modules and in-game menu. Its public website currently advertises support through Bedrock 26.62:
-   - https://atlasclient.net/
+The launcher currently:
 
-2. Flarial's Google Play listing says its Android app includes the Windows client's modules, ClickGUI, themes, and keybinds, and was updated on 2026-12-19:
-   - https://play.google.com/store/apps/details?id=xyz.flarial.client
+- checks for the standard Minecraft Android package `com.mojang.minecraftpe`;
+- reads the package version name when available;
+- launches the game with Android's public `PackageManager.getLaunchIntentForPackage()` API;
+- opens the Google Play listing if the game is not detected;
+- does not request `SYSTEM_ALERT_WINDOW`;
+- does not register or start an overlay foreground service;
+- does not require a `.mcpack` or `.levipack`.
 
-3. The public Flarial `dll-gpl` repository describes a Windows 10/11 x64 standalone DLL and says the DLL requires an external injector. Its source is Windows/C++/DirectX-oriented and is not an Android implementation:
-   - https://github.com/flarialmc/dll-gpl
+The Android manifest declares only the Minecraft package in `<queries>`, which is the narrow package-visibility declaration required for checking that app on Android 11 and later. Android documents package visibility and this declaration here:
 
-4. Microsoft documents Bedrock JSON UI screen definitions and `_ui_defs.json` resource-pack registration:
-   - https://learn.microsoft.com/en-us/minecraft/creator/reference/content/jsonuireference/examples/jsonuicomponents/ui_screen?view=minecraft-bedrock-stable
-   - https://learn.microsoft.com/en-us/minecraft/creator/reference/content/jsonuireference/examples/jsonuicomponents/ui_defs?view=minecraft-bedrock-stable
+- https://developer.android.com/training/package-visibility/declaring
+- https://developer.android.com/reference/android/content/pm/PackageManager#getLaunchIntentForPackage(java.lang.String)
 
-5. Microsoft documents Script API forms and HUD/action-bar APIs. The multiplayer scripting guide also states that Bedrock scripts run server-side, which limits their suitability as a universal client-side mod menu for arbitrary servers:
-   - https://learn.microsoft.com/en-us/minecraft/creator/scriptapi/minecraft/server-ui/customform?view=minecraft-bedrock-experimental
-   - https://learn.microsoft.com/en-us/minecraft/creator/scriptapi/minecraft/server/screendisplay?view=minecraft-bedrock-stable
-   - https://learn.microsoft.com/en-us/minecraft/creator/documents/scripting/multiplayer-scripts?view=minecraft-bedrock-stable
+## What this launcher does not do
 
-6. The community-maintained Bedrock Wiki warns that legacy JSON UI is being superseded by Ore UI and that Ore UI is not editable by resource packs:
-   - https://wiki.bedrock.dev/json-ui/json-ui-intro.html
-   This is community documentation, not a Microsoft compatibility guarantee; it must be re-checked against the exact target game build before relying on it.
+This launcher build does not inject native code into Minecraft, patch its files, read its process memory, render a HUD inside the game, or provide an in-game ClickGUI. The current launcher APK only starts the official installed Minecraft application.
 
-## Architecture decision
+Android's application sandbox assigns apps distinct UIDs and isolates their resources and processes. A normal separately installed launcher cannot simply put its own `.so` library into Minecraft's private process. See:
 
-Do not treat Android `TYPE_APPLICATION_OVERLAY`, a resource pack, or a behavior-pack Script API form as equivalent to a native client:
+- https://source.android.com/docs/security/app-sandbox
 
-- Android overlay: separate operating-system window. This is the current YOLA implementation.
-- Resource-pack JSON UI: game-rendered UI customization where the relevant legacy screen system remains available; it is version-sensitive.
-- Behavior-pack Script API: supported world/server scripting and forms; not a drop-in replacement for a client-side module runtime.
-- Native in-game client: the kind of integration demonstrated by Atlas/Flarial. The public sources reviewed here do not disclose enough of their Android implementation to reproduce it safely or claim compatibility.
+Consequently, a library compiled for LeviLauncher/Preloader is not a standalone launcher. The LeviLauncher-specific native package is not part of this branch's APK build. The earlier behavior-pack prototype is also not part of this launcher and has been removed from this branch.
 
-## Proposed work phases
+## Feasibility gate for an in-game client
 
-### Phase 0 — Freeze and document the current baseline
+Before implementing ClickGUI, HUD, or game modules, identify a lawful, documented integration surface that works with the exact target Minecraft Android build and can be tested on a physical device. The selected approach must establish:
 
-Keep the current overlay branch/build intact. Do not describe it as an in-game client.
+1. who owns the Minecraft process and rendering surface;
+2. how YOLA's UI obtains input and displays in-game;
+3. how the integration is installed and updated without requiring a different third-party launcher;
+4. which Minecraft versions and Android ABIs are supported;
+5. reproducible runtime evidence on the target device.
 
-### Phase 1 — Android feasibility spike
+Do not label a resource pack, behavior pack, external overlay, or LeviLauncher mod as the native YOLA client. Do not claim access to FPS, ping, coordinates, inventory, world state, or player data until the relevant source is demonstrated.
 
-Before changing the app architecture:
-- Define the exact Minecraft Bedrock Android build to support.
-- Determine which integration surface can be used lawfully and reliably for that build.
-- Verify launch flow, rendering ownership, touch input, app signing/package constraints, and update compatibility on a real Android device.
-- Record a go/no-go result with reproducible evidence.
+## Acceptance criteria
 
-### Phase 2 — Separate UI and integration layers
+### Standalone launcher milestone
 
-Preserve reusable YOLA settings, profiles, theme definitions, module metadata, and Compose configuration UI. Keep the integration implementation behind a dedicated interface so that the current overlay backend is not coupled to a future in-game backend.
+- [x] A separate YOLA Android application is the entry point.
+- [x] The launcher detects the standard Minecraft Bedrock package.
+- [x] The launcher starts Minecraft through Android's public launch-intent API.
+- [x] The launcher does not require overlay permission or a third-party launcher.
+- [x] The launcher APK build is automated with GitHub Actions.
+- [ ] Verify installation detection and game launch on the target Samsung device.
+- [ ] Verify the installed Minecraft package name and exact 1.26.40 build on that device.
 
-### Phase 3 — Rebuild modules against verified capabilities
+### In-game client milestone
 
-Only implement a module once its data source and execution surface are proven. Device-only metrics must remain clearly distinct from Minecraft metrics. Do not claim FPS, player list, position, world state, or inventory access unless the chosen integration can actually read them.
+- [ ] Select and document a supported integration surface.
+- [ ] Prove in-game rendering and input handling on Minecraft 1.26.40.
+- [ ] Add one minimal in-game module and verify its runtime behavior.
+- [ ] Only then expand the module manager and HUD.
 
-### Phase 4 — Compatibility and release validation
-
-Test on the exact Minecraft version and Android device, then add a version compatibility matrix. A successful Gradle build alone is not proof of in-game runtime compatibility.
-
-## Current blockers / unknowns
-
-- The first target is now fixed to the user's reported Minecraft Bedrock Android version 26.40. The exact installed package/build variant and Android device model are still unverified.
-- The internal Android implementation of Atlas and Flarial is not disclosed by the public references reviewed.
-- No verified native Android Minecraft integration module currently exists in this YOLA repository.
-- Runtime behavior has not yet been tested on a target device.
-
-## Version-specific target: Bedrock Android 26.40
-
-The user confirmed Minecraft Bedrock version **26.40** on Android as the first target.
-
-- Microsoft's 1.26.40 creator notes identify the stable `@minecraft/server` module as v2.9.0 and list beta modules separately. This is a world/behavior-pack scripting API, not a native Android client SDK:
-  - https://learn.microsoft.com/en-us/minecraft/creator/documents/update1.26.40?view=minecraft-bedrock-stable
-- Microsoft's multiplayer scripting documentation explicitly says Bedrock scripts run server-side, not client-side:
-  - https://learn.microsoft.com/en-us/minecraft/creator/documents/scripting/multiplayer-scripts?view=minecraft-bedrock-stable
-- The `CustomForm` API can show per-player forms with buttons, labels, toggles, dropdowns and sliders, but it requires a `Player` object from the supported scripting context. It is not a permanent floating ClickGUI overlay:
-  - https://learn.microsoft.com/en-us/minecraft/creator/scriptapi/minecraft/server-ui/customform?view=minecraft-bedrock-experimental
-- Microsoft documents JSON UI screen definitions and the `_ui_defs.json` resource-pack manifest mechanism:
-  - https://learn.microsoft.com/en-us/minecraft/creator/reference/content/jsonuireference/examples/jsonuicomponents/ui_screen?view=minecraft-bedrock-stable
-  - https://learn.microsoft.com/en-us/minecraft/creator/reference/content/jsonuireference/examples/jsonuicomponents/ui_defs?view=minecraft-bedrock-stable
-- Community Bedrock documentation warns that JSON UI is being deprecated in favor of Ore UI and that Ore UI is not editable by resource packs. This is a community-maintained warning, not proof that every JSON UI surface is unavailable in 26.40. Any prototype must be tested on the target client:
-  - https://wiki.bedrock.dev/json-ui/json-ui-intro.html
-
-### 26.40 feasibility decision
-
-The official APIs reviewed provide supported add-on UI and server/world scripting capabilities, but they do not document a general-purpose client-side Android SDK for injecting a persistent native module menu into arbitrary Bedrock sessions. A resource-pack JSON UI prototype may be worth a controlled compatibility experiment, but it must not be represented as an Atlas/Flarial-equivalent native client until it is verified in-game.
-
-Do not assume the user's 26.40 install has a particular Android ABI or package build based on the human-readable version alone. Record the actual device model, Android version, Minecraft package/build information, and test results before choosing any binary integration strategy.
-
-## Immediate next milestone
-
-Run a controlled 26.40 Android feasibility test for the supported extension surfaces, while preserving the current YOLA overlay baseline. Do not replace `OverlayService` or claim native in-game functionality until an in-game proof has been demonstrated on the target device.
+A successful Gradle build proves APK compilation, not game launch or in-game integration. The real-device checks remain mandatory.
