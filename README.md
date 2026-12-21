@@ -32,3 +32,18 @@ The artifact contains the debug APK. It is not a Minecraft add-on or a LeviLaunc
 ## Samsung device compatibility
 
 YOLA is not restricted to one Samsung model. The launcher is built with Android 9 (API 28) as its minimum OS level and performs advisory checks for device RAM and reported OpenGL ES capability. These checks are not a certification that Minecraft will run: actual compatibility depends on the device firmware, GPU driver, available memory, Minecraft's own requirements, and the exact game build. Devices that cannot install or run the official Minecraft version are outside the supported game-compatibility range.
+
+
+## YOLA Client Lab (0.6.0)
+
+Переключатели модулей управляют интерактивной тестовой сценой в самом YOLA:
+
+- **Crosshair** — прицел с изменяемым размером и цветом.
+- **CPS Counter** — подсчёт нажатий тестовой кнопки за скользящую секунду.
+- **Keystrokes** — отображение нажатий WASD; экранные кнопки и физическая клавиатура.
+- **Coordinates** — демонстрационные XYZ-координаты, изменяемые кнопками WASD и Y+/Y-.
+- **Armor Status** — демонстрационный индикатор брони с ручной настройкой значения.
+- **Performance Profile** — меняет плотность графики только в предпросмотре YOLA.
+- **FPS HUD** — показывает частоту обновления экрана (Гц), не выдавая её за FPS игры.
+
+Это рабочая лаборатория интерфейса, а не внутриигровой клиент. Она не получает позицию, броню, FPS или события ввода из Minecraft и не рисуется поверх Minecraft. Для этих возможностей потребуется подтверждённый игровой интеграционный интерфейс, совместимый с конкретной версией Bedrock.
