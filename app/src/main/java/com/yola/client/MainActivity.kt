@@ -8,6 +8,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.StatFs
+import android.content.SharedPreferences
+import org.json.JSONArray
+import org.json.JSONObject
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -67,16 +70,27 @@ private data class DeviceCompatibility(
     val warnings: List<String>
 )
 
+private data class YolaModule(
+    val id: String,
+    val title: String,
+    val category: String,
+    val description: String,
+    val enabled: Boolean
+)
+
 class MainActivity : ComponentActivity() {
     private var minecraftInstallation by mutableStateOf<MinecraftInstallation?>(null)
     private var statusMessage by mutableStateOf<String?>(null)
     private var deviceCompatibility by mutableStateOf<DeviceCompatibility?>(null)
     private var nativeRuntimeStatus by mutableStateOf("Проверка Rust-ядра...")
+    private var modules by mutableStateOf<List<YolaModule>>(emptyList())
+    private var moduleMessage by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         refreshMinecraftInstallation()
         nativeRuntimeStatus = YolaNativeBridge.status()
+        loadModuleProfile()
 
         setContent {
             YolaLauncherApp(
@@ -84,6 +98,9 @@ class MainActivity : ComponentActivity() {
                 statusMessage = statusMessage,
                 deviceCompatibility = deviceCompatibility,
                 nativeRuntimeStatus = nativeRuntimeStatus,
+                modules = modules,
+                moduleMessage = moduleMessage,
+                onToggleModule = ::toggleModule,
                 onLaunchMinecraft = ::launchMinecraft,
                 onRefresh = ::refreshMinecraftInstallation,
                 onOpenStore = ::openMinecraftStore
@@ -147,6 +164,86 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    private fun loadModuleProfile() {
+        if (!YolaNativeBridge.isAvailable) {
+            modules = emptyList()
+            moduleMessage = "Каталог недоступен: Rust-ядро не загрузилось."
+            return
+        }
+
+        try {
+            val catalog = JSONObject(YolaNativeBridge.moduleCatalog())
+            val catalogModules = catalog.getJSONArray("modules")
+            val preferences = getSharedPreferences("yola_module_profile", MODE_PRIVATE)
+            val savedProfile = preferences.getString("profile_json", null)
+            val enabledIds = mutableSetOf<String>()
+
+            if (!savedProfile.isNullOrBlank()) {
+                val validation = YolaNativeBridge.validateProfile(savedProfile)
+                if (validation == "ok") {
+                    val profileModules = JSONObject(savedProfile).getJSONArray("modules")
+                    for (index in 0 until profileModules.length()) {
+                        val entry = profileModules.getJSONObject(index)
+                        if (entry.optBoolean("enabled", false)) {
+                            enabledIds += entry.getString("id")
+                        }
+                    }
+                } else {
+                    moduleMessage = "Сохранённый профиль отклонён Rust: $validation"
+                }
+            }
+
+            modules = (0 until catalogModules.length()).map { index ->
+                val item = catalogModules.getJSONObject(index)
+                val id = item.getString("id")
+                YolaModule(
+                    id = id,
+                    title = item.getString("title"),
+                    category = item.getString("category"),
+                    description = item.getString("description"),
+                    enabled = enabledIds.contains(id)
+                )
+            }
+            if (moduleMessage == null) {
+                moduleMessage = "Профиль хранится в YOLA. Игровое применение модулей ещё не подключено."
+            }
+        } catch (_: Exception) {
+            modules = emptyList()
+            moduleMessage = "Не удалось прочитать каталог модулей Rust."
+        }
+    }
+
+    private fun toggleModule(moduleId: String, enabled: Boolean) {
+        val updated = modules.map { module ->
+            if (module.id == moduleId) module.copy(enabled = enabled) else module
+        }
+        val profile = JSONObject().apply {
+            put("schema_version", 1)
+            put("modules", JSONArray().apply {
+                updated.forEach { module ->
+                    put(JSONObject().apply {
+                        put("id", module.id)
+                        put("enabled", module.enabled)
+                        put("settings", JSONObject())
+                    })
+                }
+            })
+        }.toString()
+
+        val validation = YolaNativeBridge.validateProfile(profile)
+        if (validation != "ok") {
+            moduleMessage = "Rust отклонил профиль: $validation"
+            return
+        }
+
+        getSharedPreferences("yola_module_profile", MODE_PRIVATE)
+            .edit()
+            .putString("profile_json", profile)
+            .apply()
+        modules = updated
+        moduleMessage = "Профиль проверен Rust и сохранён. Влияние на Minecraft пока не подключено."
+    }
+
     private fun launchMinecraft() {
         val launchIntent = packageManager.getLaunchIntentForPackage(MINECRAFT_PACKAGE)
         if (launchIntent == null) {
@@ -192,6 +289,9 @@ private fun YolaLauncherApp(
     statusMessage: String?,
     deviceCompatibility: DeviceCompatibility?,
     nativeRuntimeStatus: String,
+    modules: List<YolaModule>,
+    moduleMessage: String?,
+    onToggleModule: (String, Boolean) -> Unit,
     onLaunchMinecraft: () -> Unit,
     onRefresh: () -> Unit,
     onOpenStore: () -> Unit
@@ -388,6 +488,80 @@ private fun YolaLauncherApp(
                             fontSize = 13.sp,
                             lineHeight = 19.sp
                         )
+                    }
+                }
+
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(containerColor = Panel)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            "CLIENT MODULES",
+                            color = Accent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.4.sp
+                        )
+                        Text(
+                            "Профиль модулей",
+                            color = Color.White,
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "Настройки сохраняются в YOLA и проверяются Rust-ядром. Переключатели пока не меняют поведение Minecraft.",
+                            color = Muted,
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp
+                        )
+                        if (modules.isEmpty()) {
+                            Text(
+                                "Каталог модулей недоступен.",
+                                color = Muted,
+                                fontSize = 12.sp
+                            )
+                        } else {
+                            modules.forEach { module ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            module.title,
+                                            color = Color.White,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            "${module.category} • ${module.description}",
+                                            color = Muted,
+                                            fontSize = 11.sp,
+                                            lineHeight = 16.sp
+                                        )
+                                    }
+                                    androidx.compose.material3.Switch(
+                                        checked = module.enabled,
+                                        onCheckedChange = { enabled ->
+                                            onToggleModule(module.id, enabled)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                        if (!moduleMessage.isNullOrBlank()) {
+                            Text(
+                                moduleMessage,
+                                color = Muted,
+                                fontSize = 11.sp,
+                                lineHeight = 16.sp
+                            )
+                        }
                     }
                 }
 
