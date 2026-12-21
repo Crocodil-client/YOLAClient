@@ -50,7 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 private const val MINECRAFT_PACKAGE = "com.mojang.minecraftpe"
-private const val LAUNCHER_VERSION = "0.5.0"
+private const val LAUNCHER_VERSION = "0.6.0"
 private const val MIN_MINECRAFT_RAM_BYTES = 1L * 1024L * 1024L * 1024L
 private const val MIN_MINECRAFT_STORAGE_BYTES = 1L * 1024L * 1024L * 1024L
 private const val MIN_MINECRAFT_GLES_VERSION = 0x00030001
@@ -103,7 +103,8 @@ class MainActivity : ComponentActivity() {
                 onToggleModule = ::toggleModule,
                 onLaunchMinecraft = ::launchMinecraft,
                 onRefresh = ::refreshMinecraftInstallation,
-                onOpenStore = ::openMinecraftStore
+                onOpenStore = ::openMinecraftStore,
+                onOpenPreview = ::openClientPreview
             )
         }
     }
@@ -205,7 +206,7 @@ class MainActivity : ComponentActivity() {
                 )
             }
             if (moduleMessage == null) {
-                moduleMessage = "Профиль хранится в YOLA. Игровое применение модулей ещё не подключено."
+                moduleMessage = "Профиль сохранён. Модули доступны в тестовой сцене YOLA."
             }
         } catch (_: Exception) {
             modules = emptyList()
@@ -241,7 +242,7 @@ class MainActivity : ComponentActivity() {
             .putString("profile_json", profile)
             .apply()
         modules = updated
-        moduleMessage = "Профиль проверен Rust и сохранён. Влияние на Minecraft пока не подключено."
+        moduleMessage = "Профиль проверен Rust и сохранён. Открой предпросмотр HUD, чтобы проверить модули."
     }
 
     private fun launchMinecraft() {
@@ -259,6 +260,10 @@ class MainActivity : ComponentActivity() {
         } catch (_: SecurityException) {
             statusMessage = "Android запретил запуск Minecraft. Откройте игру вручную и проверьте её разрешения."
         }
+    }
+
+    private fun openClientPreview() {
+        startActivity(Intent(this, ClientPreviewActivity::class.java))
     }
 
     private fun openMinecraftStore() {
@@ -294,7 +299,8 @@ private fun YolaLauncherApp(
     onToggleModule: (String, Boolean) -> Unit,
     onLaunchMinecraft: () -> Unit,
     onRefresh: () -> Unit,
-    onOpenStore: () -> Unit
+    onOpenStore: () -> Unit,
+    onOpenPreview: () -> Unit
 ) {
     MaterialTheme(
         colorScheme = darkColorScheme(
@@ -514,7 +520,7 @@ private fun YolaLauncherApp(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            "Настройки сохраняются в YOLA и проверяются Rust-ядром. Переключатели пока не меняют поведение Minecraft.",
+                            "Переключатели управляют модулями тестовой сцены YOLA. На Minecraft эти настройки пока не влияют.",
                             color = Muted,
                             fontSize = 12.sp,
                             lineHeight = 18.sp
@@ -561,6 +567,14 @@ private fun YolaLauncherApp(
                                 fontSize = 11.sp,
                                 lineHeight = 16.sp
                             )
+                        }
+
+                        OutlinedButton(
+                            onClick = onOpenPreview,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Text("ОТКРЫТЬ ПРЕДПРОСМОТР HUD")
                         }
                     }
                 }
