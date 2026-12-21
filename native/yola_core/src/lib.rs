@@ -8,6 +8,65 @@ use serde::Deserialize;
 const MAX_PROFILE_BYTES: usize = 64 * 1024;
 const MAX_MODULES: usize = 128;
 const MAX_SETTINGS_PER_MODULE: usize = 64;
+const MAX_SETTING_STRING_BYTES: usize = 128;
+
+const MODULE_CATALOG_JSON: &str = r#"{
+  "schema_version": 1,
+  "modules": [
+    {
+      "id": "fps_hud",
+      "title": "FPS HUD",
+      "category": "HUD",
+      "description": "Счётчик кадров в игровом интерфейсе. Интеграция с рендером Minecraft ещё не подключена."
+    },
+    {
+      "id": "coordinates",
+      "title": "Coordinates",
+      "category": "HUD",
+      "description": "Отображение координат игрока. Чтение игровых данных ещё не подключено."
+    },
+    {
+      "id": "keystrokes",
+      "title": "Keystrokes",
+      "category": "HUD",
+      "description": "Индикатор управления. Получение игрового ввода ещё не подключено."
+    },
+    {
+      "id": "crosshair",
+      "title": "Crosshair",
+      "category": "Visual",
+      "description": "Настраиваемый прицел. Рендеринг поверх игрового кадра ещё не подключён."
+    },
+    {
+      "id": "cps_counter",
+      "title": "CPS Counter",
+      "category": "HUD",
+      "description": "Счётчик кликов. Обработка игрового ввода ещё не подключена."
+    },
+    {
+      "id": "armor_status",
+      "title": "Armor Status",
+      "category": "HUD",
+      "description": "Индикатор брони. Доступ к данным инвентаря ещё не подключён."
+    },
+    {
+      "id": "performance_profile",
+      "title": "Performance Profile",
+      "category": "Performance",
+      "description": "Хранение предпочтений производительности. Влияние на движок Minecraft ещё не реализовано."
+    }
+  ]
+}"#;
+
+const KNOWN_MODULE_IDS: &[&str] = &[
+    "fps_hud",
+    "coordinates",
+    "keystrokes",
+    "crosshair",
+    "cps_counter",
+    "armor_status",
+    "performance_profile",
+];
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -25,8 +84,7 @@ struct ModuleConfig {
     settings: serde_json::Map<String, serde_json::Value>,
 }
 
-/// Returns a truthful status for the native library running inside YOLA itself.
-/// This does not imply that the library is loaded by Minecraft.
+/// Reports the native library's actual host process. It is loaded by YOLA only.
 fn runtime_status() -> String {
     format!(
         "YOLA Rust core v{} • ABI {} • процесс YOLA • мост Minecraft не подключён",
@@ -35,7 +93,6 @@ fn runtime_status() -> String {
     )
 }
 
-/// Accept only short, stable identifiers suitable for a future module registry.
 fn is_valid_module_id(id: &str) -> bool {
     let bytes = id.as_bytes();
     (1..=48).contains(&bytes.len())
@@ -47,8 +104,28 @@ fn is_valid_module_id(id: &str) -> bool {
         })
 }
 
-/// Validate a bounded profile before it is persisted or passed to a future adapter.
-/// No profile is applied to Minecraft by this core.
+fn is_valid_setting_key(key: &str) -> bool {
+    let bytes = key.as_bytes();
+    (1..=48).contains(&bytes.len())
+        && bytes.iter().all(|byte| {
+            byte.is_ascii_lowercase()
+                || byte.is_ascii_digit()
+                || *byte == b'_'
+        })
+}
+
+fn validate_setting_value(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Null
+        | serde_json::Value::Bool(_)
+        | serde_json::Value::Number(_) => true,
+        serde_json::Value::String(value) => value.len() <= MAX_SETTING_STRING_BYTES,
+        serde_json::Value::Array(_) | serde_json::Value::Object(_) => false,
+    }
+}
+
+/// Validates a bounded YOLA configuration profile before it is persisted.
+/// This does not apply modules to Minecraft.
 fn validate_profile(input: &str) -> String {
     if input.len() > MAX_PROFILE_BYTES {
         return "profile_too_large".to_owned();
@@ -72,11 +149,22 @@ fn validate_profile(input: &str) -> String {
         if !is_valid_module_id(&module.id) {
             return "invalid_module_id".to_owned();
         }
+        if !KNOWN_MODULE_IDS.contains(&module.id.as_str()) {
+            return "unknown_module_id".to_owned();
+        }
         if !seen.insert(module.id) {
             return "duplicate_module_id".to_owned();
         }
         if module.settings.len() > MAX_SETTINGS_PER_MODULE {
             return "too_many_settings".to_owned();
+        }
+        for (key, value) in module.settings {
+            if !is_valid_setting_key(&key) {
+                return "invalid_setting_key".to_owned();
+            }
+            if !validate_setting_value(&value) {
+                return "invalid_setting_value".to_owned();
+            }
         }
         let _enabled = module.enabled;
     }
@@ -112,6 +200,14 @@ pub extern "system" fn Java_com_yola_client_YolaNativeBridge_nativeValidateProfi
     result_to_jstring(env, result)
 }
 
+#[no_mangle]
+pub extern "system" fn Java_com_yola_client_YolaNativeBridge_nativeModuleCatalog(
+    env: JNIEnv<'_>,
+    _this: JObject<'_>,
+) -> jstring {
+    result_to_jstring(env, MODULE_CATALOG_JSON.to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -126,7 +222,7 @@ mod tests {
     }
 
     #[test]
-    fn validates_a_basic_profile() {
+    fn validates_a_catalog_module_profile() {
         let input = r#"{"schema_version":1,"modules":[{"id":"fps_hud","enabled":true,"settings":{"compact":true}}]}"#;
         assert_eq!(validate_profile(input), "ok");
     }
@@ -135,6 +231,12 @@ mod tests {
     fn rejects_duplicate_module_ids() {
         let input = r#"{"schema_version":1,"modules":[{"id":"fps_hud","enabled":true},{"id":"fps_hud","enabled":false}]}"#;
         assert_eq!(validate_profile(input), "duplicate_module_id");
+    }
+
+    #[test]
+    fn rejects_unknown_module_ids() {
+        let input = r#"{"schema_version":1,"modules":[{"id":"injected_module","enabled":true}]}"#;
+        assert_eq!(validate_profile(input), "unknown_module_id");
     }
 
     #[test]
@@ -153,5 +255,22 @@ mod tests {
     fn rejects_unknown_profile_fields() {
         let input = r#"{"schema_version":1,"modules":[],"unexpected":true}"#;
         assert_eq!(validate_profile(input), "invalid_json_or_schema");
+    }
+
+    #[test]
+    fn rejects_nested_settings_values() {
+        let input = r#"{"schema_version":1,"modules":[{"id":"fps_hud","enabled":true,"settings":{"nested":{"value":1}}}]}"#;
+        assert_eq!(validate_profile(input), "invalid_setting_value");
+    }
+
+    #[test]
+    fn catalog_contains_only_registered_module_ids() {
+        let catalog: serde_json::Value = serde_json::from_str(MODULE_CATALOG_JSON).unwrap();
+        let modules = catalog["modules"].as_array().unwrap();
+        assert_eq!(modules.len(), KNOWN_MODULE_IDS.len());
+        for module in modules {
+            let id = module["id"].as_str().unwrap();
+            assert!(KNOWN_MODULE_IDS.contains(&id));
+        }
     }
 }
