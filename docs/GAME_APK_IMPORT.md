@@ -10,7 +10,9 @@ The importer:
 - limits the copied APK to 2 GiB;
 - parses the Android package metadata and requires package ID `com.mojang.minecraftpe`;
 - requires `lib/arm64-v8a/libminecraftpe.so` in the APK archive;
-- calculates and stores a SHA-256 digest, version name, version code, size and private file path;
+- validates the library's ELF magic, ELF64 class, little-endian encoding and AArch64 machine ID;
+- calculates a separate SHA-256 digest and byte size for `libminecraftpe.so`;
+- calculates and stores SHA-256 digests for both the APK and `libminecraftpe.so`, together with version name, version code, sizes and private file path;
 - restores the imported APK metadata when YOLA is reopened.
 
 No broad storage permission is requested. The copy operation runs on a background executor so a large APK does not block the launcher UI.
