@@ -12,6 +12,28 @@ import org.junit.Test
 
 class MinecraftArm64LibraryExtractorTest {
     @Test
+    fun storagePreflightRequiresTheRequestedBytesAndReservedHeadroom() {
+        assertTrue(MinecraftArm64LibraryExtractor.hasEnoughStorage(200L, 100L, 100L))
+        assertFalse(MinecraftArm64LibraryExtractor.hasEnoughStorage(199L, 100L, 100L))
+        assertFalse(MinecraftArm64LibraryExtractor.hasEnoughStorage(-1L, 0L, 0L))
+        assertFalse(MinecraftArm64LibraryExtractor.hasEnoughStorage(1L, -1L, 0L))
+        assertFalse(MinecraftArm64LibraryExtractor.hasEnoughStorage(1L, 0L, -1L))
+    }
+
+    @Test
+    fun storagePreflightAvoidsOverflowForLargeValues() {
+        assertFalse(
+            MinecraftArm64LibraryExtractor.hasEnoughStorage(
+                Long.MAX_VALUE, Long.MAX_VALUE, 1L
+            )
+        )
+        assertTrue(
+            MinecraftArm64LibraryExtractor.hasEnoughStorage(
+                Long.MAX_VALUE, Long.MAX_VALUE - 1L, 1L
+            )
+        )
+    }
+    @Test
     fun extractsArm64LibrariesAndWritesVerifiableManifest() {
         withTempDirectory { root ->
             val apk = createApk(
