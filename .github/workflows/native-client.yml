@@ -16,20 +16,24 @@ jobs:
     steps:
       - name: Checkout YOLA
         uses: actions/checkout@v4
-
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
-
       - name: Install Android NDK and CMake
         run: |
           sdkmanager --install "ndk;27.2.12479018" "cmake;3.22.1"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
-
+      - name: Set up Rust for Android ARM64
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - name: Test Rust core
+        run: cargo test --manifest-path native/android-client/rust/Cargo.toml
+      - name: Build Rust core for Android
+        run: cargo build --manifest-path native/android-client/rust/Cargo.toml --target aarch64-linux-android --release
       - name: Fetch pinned Preloader Android API
         run: |
           git clone https://github.com/LiteLDev/preloader-android.git .deps/preloader-android
           git -C .deps/preloader-android checkout --detach cc08b40a31471d3e2dedb267f5f17b28da2b0604
-
       - name: Configure native module
         run: |
           cmake -S native/android-client -B build/native-client -G Ninja \
@@ -37,18 +41,16 @@ jobs:
             -DANDROID_ABI=arm64-v8a \
             -DANDROID_PLATFORM=android-24 \
             -DPRELOADER_ANDROID_ROOT="$GITHUB_WORKSPACE/.deps/preloader-android" \
+            -DYOLA_RUST_CORE_LIBRARY="$GITHUB_WORKSPACE/native/android-client/rust/target/aarch64-linux-android/release/libyola_core.a" \
             -DCMAKE_BUILD_TYPE=Release
-
       - name: Build native module
         run: cmake --build build/native-client --parallel 2
-
       - name: Package YOLA native mod
         run: |
           mkdir -p dist/yola-client/config
           cp native/android-client/manifest.json dist/yola-client/manifest.json
           cp build/native-client/libyola_client.so dist/yola-client/libyola_client.so
           (cd dist/yola-client && zip -X -r ../YOLA-Client-Android-1.26.40.levipack .)
-
       - name: Upload native module
         uses: actions/upload-artifact@v4
         with:
