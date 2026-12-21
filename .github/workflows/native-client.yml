@@ -46,7 +46,6 @@ jobs:
         run: |
           mkdir -p dist/yola-client/config
           cp native/android-client/manifest.json dist/yola-client/manifest.json
-          cp build/native-client/_preloader_android/libpreloader.so dist/yola-client/libpreloader.so
           cp build/native-client/libyola_client.so dist/yola-client/libyola_client.so
           (cd dist/yola-client && zip -X -r ../YOLA-Client-Android-1.26.40.levipack .)
 
