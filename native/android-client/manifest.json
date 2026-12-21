@@ -1,0 +1,11 @@
+{
+  "type": "preload-native",
+  "name": "YOLA Client",
+  "author": "YOLA",
+  "version": "0.1.0",
+  "description": "Native Android YOLA module for Minecraft Bedrock 1.26.40.",
+  "entry": "libyola_client.so",
+  "minecraft_versions": [
+    "1.26.40"
+  ]
+}
