@@ -74,4 +74,6 @@ YOLA is not "Atlas/Flarial-like" until all of these pass on a physical Samsung d
 
 ## Current status
 
-This document records an architecture decision and migration plan only. The existing YOLA 0.6.0 APK remains a launcher with an in-app preview. No native host, game-process runtime, in-game GL renderer, Bedrock 1.26.40 support, or Samsung device compatibility is claimed by this document.
+Stage B0 is now implemented on the `feature/yola-game-apk-import` branch: YOLA 0.7.0 can import a user-provided single Bedrock APK into app-private storage, validate the package ID and ARM64 game library presence, and record a SHA-256 digest. Details and limitations are in [GAME_APK_IMPORT.md](GAME_APK_IMPORT.md).
+
+This is an import/validation step only. It does not verify the publisher certificate, run the imported game, or provide a native game-process host. The normal launch button still starts an already-installed Minecraft app externally. No native host, game-process runtime, in-game GL renderer, Bedrock 1.26.40 support, or Samsung device compatibility is claimed. The existing YOLA 0.6.0 APK remains a launcher with an in-app preview. No native host, game-process runtime, in-game GL renderer, Bedrock 1.26.40 support, or Samsung device compatibility is claimed by this document.
