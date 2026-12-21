@@ -171,9 +171,24 @@ class MinecraftArm64LibraryExtractorTest {
         bytes[3] = 'F'.code.toByte()
         bytes[4] = 2
         bytes[5] = 1
-        bytes[18] = (machine and 0xff).toByte()
-        bytes[19] = ((machine ushr 8) and 0xff).toByte()
+        bytes[6] = 1
+        putU16(bytes, 16, 3) // ET_DYN
+        putU16(bytes, 18, machine)
+        putU32(bytes, 20, 1)
+        putU16(bytes, 52, 64)
+        putU16(bytes, 54, 56)
+        putU16(bytes, 56, 1)
         return bytes
+    }
+
+    private fun putU16(bytes: ByteArray, offset: Int, value: Int) {
+        bytes[offset] = (value and 0xff).toByte()
+        bytes[offset + 1] = ((value ushr 8) and 0xff).toByte()
+    }
+
+    private fun putU32(bytes: ByteArray, offset: Int, value: Int) {
+        putU16(bytes, offset, value and 0xffff)
+        putU16(bytes, offset + 2, value ushr 16)
     }
 
     private fun withTempDirectory(block: (File) -> Unit) {
