@@ -116,7 +116,7 @@ internal object MinecraftArm64LibraryExtractor {
                     var written = 0L
 
                     archive.getInputStream(entry).buffered().use { input ->
-                        val header = ByteArray(20)
+                        val header = ByteArray(64)
                         var headerOffset = 0
                         while (headerOffset < header.size) {
                             val count = input.read(header, headerOffset, header.size - headerOffset)
