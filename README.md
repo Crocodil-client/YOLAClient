@@ -28,6 +28,8 @@ The launcher version shown in the UI is read from the generated Android `BuildCo
 - Excludes imported APKs and extracted runtime libraries from cloud backups and device-to-device backup transfers, while leaving profiles and ordinary app settings eligible for backup.
 - Parses `DT_NEEDED` and `DT_SONAME` metadata and produces a dependency-first inventory for packaged libraries. Dependencies absent from the APK remain explicitly unresolved; YOLA does not guess that Android provides them.
 - Loads the Rust core in the YOLA process to validate and persist module profiles.
+- Provides an in-app ClickGUI-style module manager with category filters, search, persistent toggles and Rust-side profile validation; these controls currently configure the YOLA lab, not Minecraft.
+- Provides a draggable HUD layout editor with per-widget position persistence and a saved crosshair-size setting; the canvas is a YOLA preview and is not rendered over Minecraft.
 - Shows an in-app HUD / module preview scene that is separate from Minecraft.
 - Displays advisory device diagnostics: Android API level, supported ABIs, system-reported OpenGL ES version, physical RAM and free private storage.
 
