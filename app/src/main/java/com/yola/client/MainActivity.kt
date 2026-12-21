@@ -351,7 +351,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openClientPreview() {
-        startActivity(Intent(this, ClientPreviewActivity::class.java))
+        startActivity(Intent(this, ClientWorkspaceActivity::class.java))
     }
 
     private fun openMinecraftStore() {
@@ -715,7 +715,7 @@ private fun YolaLauncherApp(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            "Переключатели управляют модулями тестовой сцены YOLA. На Minecraft эти настройки пока не влияют.",
+                            "Переключатели сохраняют профиль модулей YOLA. Подробное меню и редактор расположения HUD открываются ниже; интеграция с Minecraft пока не подключена.",
                             color = Muted,
                             fontSize = 12.sp,
                             lineHeight = 18.sp
@@ -769,7 +769,7 @@ private fun YolaLauncherApp(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(14.dp)
                         ) {
-                            Text("ОТКРЫТЬ ПРЕДПРОСМОТР HUD")
+                            Text("ОТКРЫТЬ YOLA CLICKGUI + HUD EDITOR")
                         }
                     }
                 }
