@@ -478,10 +478,20 @@ private fun YolaLauncherApp(
                         if (importedGame != null) {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
-                                    "ИМПОРТИРОВАНО: BEDROCK ${importedGame.versionName}",
+                                    "ИМПОРТИРОВАНО: BEDROCK ${importedGame.buildVersion ?: importedGame.versionName}",
                                     color = Success,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    if (importedGame.buildVersion?.startsWith("1.26.40.") == true) {
+                                        "Целевая ветка 1.26.40 распознана. Поддержка YOLA ещё не подтверждена."
+                                    } else {
+                                        "Точная сборка 1.26.40 не подтверждена. Runtime должен отказать в применении неподходящих правил."
+                                    },
+                                    color = Muted,
+                                    fontSize = 11.sp,
+                                    lineHeight = 16.sp
                                 )
                                 Text(
                                     "ARM64 • ${importedGame.sizeBytes / (1024L * 1024L)} МБ • SHA-256 ${importedGame.sha256.take(16)}…",
