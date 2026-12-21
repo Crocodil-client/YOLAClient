@@ -109,22 +109,27 @@ internal object ElfDynamicDependencyParser {
             var sonameOffset: Long? = null
             var sawNull = false
             val entryCount = (dyn.fileSize / 16L).toInt()
+            if (entryCount !in 1..MAX_DYNAMIC_ENTRIES) {
+                throw IllegalArgumentException("В ELF PT_DYNAMIC слишком много записей.")
+            }
 
-            repeat(entryCount) { index ->
+            var index = 0
+            while (index < entryCount) {
                 val at = dyn.fileOffset + index.toLong() * 16L
                 val entry = readBytes(input, at, 16, fileLength)
                 val tag = signedLong(entry, 0)
-                val value = positiveLong(entry, 8, "d_un")
+                val rawValue = signedLong(entry, 8)
                 when (tag) {
                     DT_NULL -> {
                         sawNull = true
-                        return@repeat
+                        break
                     }
-                    DT_NEEDED -> neededOffsets += value
-                    DT_STRTAB -> stringTableAddress = value
-                    DT_STRSZ -> stringTableSize = value
-                    DT_SONAME -> sonameOffset = value
+                    DT_NEEDED -> neededOffsets += requireNonNegative(rawValue, "DT_NEEDED")
+                    DT_STRTAB -> stringTableAddress = requireNonNegative(rawValue, "DT_STRTAB")
+                    DT_STRSZ -> stringTableSize = requireNonNegative(rawValue, "DT_STRSZ")
+                    DT_SONAME -> sonameOffset = requireNonNegative(rawValue, "DT_SONAME")
                 }
+                index++
             }
 
             if (!sawNull) throw IllegalArgumentException("ELF PT_DYNAMIC не завершён DT_NULL.")
@@ -196,8 +201,12 @@ internal object ElfDynamicDependencyParser {
         if (terminator <= 0) {
             throw IllegalArgumentException("Некорректная или слишком длинная ELF dynamic string.")
         }
-        val name = bytes.copyOfRange(0, terminator).toString(Charsets.US_ASCII)
-        if (name.any { it.code !in 0x20..0x7e } || '/' in name || '\\' in name) {
+        val encodedName = bytes.copyOfRange(0, terminator)
+        if (encodedName.any { (it.toInt() and 0xff) !in 0x21..0x7e }) {
+            throw IllegalArgumentException("ELF dynamic string содержит не-ASCII байты.")
+        }
+        val name = encodedName.toString(Charsets.US_ASCII)
+        if ('/' in name || '\\' in name) {
             throw IllegalArgumentException("Недопустимое имя ELF shared library: $name")
         }
         return name
@@ -232,6 +241,11 @@ internal object ElfDynamicDependencyParser {
 
     private fun positiveLong(bytes: ByteArray, offset: Int, field: String): Long {
         val value = signedLong(bytes, offset)
+        if (value < 0L) throw IllegalArgumentException("Отрицательное значение ELF $field.")
+        return value
+    }
+
+    private fun requireNonNegative(value: Long, field: String): Long {
         if (value < 0L) throw IllegalArgumentException("Отрицательное значение ELF $field.")
         return value
     }
