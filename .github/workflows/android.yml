@@ -27,8 +27,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION_NAME="$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\\1/p' app/build.gradle.kts | head -n1)"
-          VERSION_CODE="$(sed -nE 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*([0-9]+).*/\\1/p' app/build.gradle.kts | head -n1)"
+          VERSION_NAME="$(grep -E '^[[:space:]]*versionName[[:space:]]*=' app/build.gradle.kts | head -n1 | cut -d '"' -f2)"
+          VERSION_CODE="$(grep -E '^[[:space:]]*versionCode[[:space:]]*=' app/build.gradle.kts | head -n1 | grep -oE '[0-9]+' | head -n1)"
           test -n "$VERSION_NAME"
           test -n "$VERSION_CODE"
           echo "YOLA_VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
@@ -91,9 +91,9 @@ jobs:
           for APK in app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/release/app-release-unsigned.apk; do
             test -s "$APK"
             BADGING="$("$AAPT" dump badging "$APK")"
-            PACKAGE_ID="$(printf '%s\\n' "$BADGING" | sed -nE "s/^package: name='([^']+)'.*/\\\\1/p")"
-            VERSION_CODE="$(printf '%s\\n' "$BADGING" | sed -nE "s/^package:.* versionCode='([^']+)'.*/\\\\1/p")"
-            VERSION_NAME="$(printf '%s\\n' "$BADGING" | sed -nE "s/^package:.* versionName='([^']+)'.*/\\\\1/p")"
+            PACKAGE_ID="$(printf '%s\n' "$BADGING" | grep -oE "package: name='[^']+'" | cut -d "'" -f2)"
+            VERSION_CODE="$(printf '%s\n' "$BADGING" | grep -oE "versionCode='[^']+'" | cut -d "'" -f2)"
+            VERSION_NAME="$(printf '%s\n' "$BADGING" | grep -oE "versionName='[^']+' " | cut -d "'" -f2)"
             test "$PACKAGE_ID" = "com.yola.client"
             test "$VERSION_NAME" = "$YOLA_VERSION_NAME"
             test "$VERSION_CODE" = "$YOLA_VERSION_CODE"
