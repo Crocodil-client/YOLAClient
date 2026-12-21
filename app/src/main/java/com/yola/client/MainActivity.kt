@@ -509,6 +509,17 @@ private fun YolaLauncherApp(
                                     fontSize = 11.sp
                                 )
                                 Text(
+                                    "ELF SONAME: ${importedGame.gameLibrarySoname ?: "не указан"}",
+                                    color = Muted,
+                                    fontSize = 11.sp
+                                )
+                                Text(
+                                    "DT_NEEDED (${importedGame.gameLibraryNeededLibraries.size}): ${importedGame.gameLibraryNeededLibraries.take(5).joinToString(", ")}${if (importedGame.gameLibraryNeededLibraries.size > 5) ", …" else ""}",
+                                    color = Muted,
+                                    fontSize = 11.sp,
+                                    lineHeight = 16.sp
+                                )
+                                Text(
                                     "Подпись: ${importedGame.signerSha256?.take(16) ?: "не получена"}…",
                                     color = Muted,
                                     fontSize = 11.sp
