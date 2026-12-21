@@ -47,7 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 private const val MINECRAFT_PACKAGE = "com.mojang.minecraftpe"
-private const val LAUNCHER_VERSION = "0.4.0"
+private const val LAUNCHER_VERSION = "0.5.0"
 private const val MIN_MINECRAFT_RAM_BYTES = 1L * 1024L * 1024L * 1024L
 private const val MIN_MINECRAFT_STORAGE_BYTES = 1L * 1024L * 1024L * 1024L
 private const val MIN_MINECRAFT_GLES_VERSION = 0x00030001
@@ -71,16 +71,19 @@ class MainActivity : ComponentActivity() {
     private var minecraftInstallation by mutableStateOf<MinecraftInstallation?>(null)
     private var statusMessage by mutableStateOf<String?>(null)
     private var deviceCompatibility by mutableStateOf<DeviceCompatibility?>(null)
+    private var nativeRuntimeStatus by mutableStateOf("Проверка Rust-ядра...")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         refreshMinecraftInstallation()
+        nativeRuntimeStatus = YolaNativeBridge.status()
 
         setContent {
             YolaLauncherApp(
                 installation = minecraftInstallation,
                 statusMessage = statusMessage,
                 deviceCompatibility = deviceCompatibility,
+                nativeRuntimeStatus = nativeRuntimeStatus,
                 onLaunchMinecraft = ::launchMinecraft,
                 onRefresh = ::refreshMinecraftInstallation,
                 onOpenStore = ::openMinecraftStore
@@ -188,6 +191,7 @@ private fun YolaLauncherApp(
     installation: MinecraftInstallation?,
     statusMessage: String?,
     deviceCompatibility: DeviceCompatibility?,
+    nativeRuntimeStatus: String,
     onLaunchMinecraft: () -> Unit,
     onRefresh: () -> Unit,
     onOpenStore: () -> Unit
@@ -367,7 +371,19 @@ private fun YolaLauncherApp(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            "Эта версия YOLA Launcher проверяет установленный Minecraft и запускает официальное приложение. Внутриигровые ClickGUI, HUD и игровые модули пока не подключены. Лаунчер не рисует поверх игры и не изменяет её файлы.",
+                            "Rust runtime",
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            nativeRuntimeStatus,
+                            color = Muted,
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp
+                        )
+                        Text(
+                            "Rust-ядро загружается внутри YOLA и проверяет конфигурации модулей. Оно пока не загружается в процесс Minecraft: внутриигровые ClickGUI, HUD и игровые модули ещё не подключены.",
                             color = Muted,
                             fontSize = 13.sp,
                             lineHeight = 19.sp
