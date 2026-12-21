@@ -61,6 +61,9 @@ jobs:
         working-directory: native/yola_core
         run: cargo test
 
+      - name: Run Android unit tests
+        run: gradle :app:testDebugUnitTest
+
       - name: Build Debug APK
         run: gradle :app:assembleDebug
 
