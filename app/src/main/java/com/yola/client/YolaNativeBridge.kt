@@ -19,6 +19,7 @@ object YolaNativeBridge {
 
     external fun nativeRuntimeStatus(): String
     external fun nativeValidateProfile(profileJson: String): String
+    external fun nativeModuleCatalog(): String
 
     fun status(): String =
         if (isAvailable) nativeRuntimeStatus()
@@ -26,5 +27,9 @@ object YolaNativeBridge {
 
     fun validateProfile(profileJson: String): String =
         if (isAvailable) nativeValidateProfile(profileJson)
+        else "native_core_unavailable"
+
+    fun moduleCatalog(): String =
+        if (isAvailable) nativeModuleCatalog()
         else "native_core_unavailable"
 }
