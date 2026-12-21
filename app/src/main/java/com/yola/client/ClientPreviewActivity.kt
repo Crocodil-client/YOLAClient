@@ -212,7 +212,10 @@ private fun ClientPreviewScreen(enabled: Set<String>, prefs: SharedPreferences, 
             if ("keystrokes" in enabled || "coordinates" in enabled) PanelCard("УПРАВЛЕНИЕ И КООРДИНАТЫ") {
                 Text("Кнопки меняют демо-позицию. Также работают физические клавиши W, A, S, D.", color = PreviewMuted, fontSize = 12.sp)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    listOf("W", "A", "S", "D", "Y+", "Y-").forEach { key -> KeyButton(key) { move(key) } }
+                    listOf("W", "A", "S", "D").forEach { key -> KeyButton(key) { move(key) } }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    listOf("Y+", "Y-").forEach { key -> KeyButton(key) { move(key) } }
                 }
                 Text("Тестовая позиция: X $x  •  Y $y  •  Z $z", color = Color.White, fontSize = 13.sp)
             }
@@ -264,6 +267,26 @@ private fun ClientPreviewScreen(enabled: Set<String>, prefs: SharedPreferences, 
 
             if (enabled.isEmpty()) PanelCard("МОДУЛИ НЕ ВКЛЮЧЕНЫ") {
                 Text("Вернись на главный экран YOLA и включи нужные модули в разделе Client Modules.", color = PreviewMuted, fontSize = 12.sp)
+            }
+
+            OutlinedButton(
+                onClick = {
+                    x = 120
+                    y = 64
+                    z = -35
+                    armor = 16
+                    lastKey = "—"
+                    cps = 0
+                    clicks.clear()
+                    crosshairSize = 18f
+                    crosshairColor = Color.White.toArgb()
+                    preset = "Баланс"
+                    prefs.edit().clear().apply()
+                },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text("СБРОСИТЬ ДЕМО-НАСТРОЙКИ")
             }
 
             Text("РЕЖИМ ЛАБОРАТОРИИ • НЕ ВНУТРИ ИГРЫ", Modifier.fillMaxWidth(), color = PreviewMuted, textAlign = TextAlign.Center, fontSize = 9.sp)
