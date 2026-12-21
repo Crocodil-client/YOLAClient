@@ -489,6 +489,11 @@ private fun YolaLauncherApp(
                                     fontSize = 11.sp
                                 )
                                 Text(
+                                    "libminecraftpe.so: ${importedGame.gameLibrarySizeBytes / (1024L * 1024L)} МБ • SHA-256 ${importedGame.gameLibrarySha256.take(16)}…",
+                                    color = Muted,
+                                    fontSize = 11.sp
+                                )
+                                Text(
                                     "APK сохранён в приватном хранилище. Подпись издателя пока не проверена; запуск этого APK через YOLA ещё не подключён.",
                                     color = Muted,
                                     fontSize = 11.sp,
