@@ -110,6 +110,7 @@ jobs:
           sha256sum dist/*.apk
 
       - name: Validate release signing configuration
+        id: signing
         shell: bash
         env:
           YOLA_RELEASE_KEYSTORE_BASE64: ${{ secrets.YOLA_RELEASE_KEYSTORE_BASE64 }}
@@ -130,12 +131,14 @@ jobs:
           fi
           if [[ "$configured" -eq 0 ]]; then
             echo "No release signing secrets configured; only the unsigned release APK will be published."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
           else
             echo "Complete release signing configuration detected."
+            echo "configured=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Sign release APK when signing secrets are configured
-        if: ${{ secrets.YOLA_RELEASE_KEYSTORE_BASE64 != '' && secrets.YOLA_RELEASE_KEY_ALIAS != '' && secrets.YOLA_RELEASE_STORE_PASSWORD != '' && secrets.YOLA_RELEASE_KEY_PASSWORD != '' }}
+        if: steps.signing.outputs.configured == 'true'
         shell: bash
         env:
           YOLA_RELEASE_KEYSTORE_BASE64: ${{ secrets.YOLA_RELEASE_KEYSTORE_BASE64 }}
