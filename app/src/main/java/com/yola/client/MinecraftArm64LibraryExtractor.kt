@@ -34,6 +34,7 @@ internal object MinecraftArm64LibraryExtractor {
     private const val APK_LIB_PREFIX = "lib/arm64-v8a/"
     private const val MANIFEST_FILE = "yola-native-libraries.properties"
     private const val MANIFEST_VERSION = "1"
+    private const val MAX_MANIFEST_BYTES = 128L * 1024L
     private const val MAX_LIBRARY_COUNT = 256
     private const val MAX_SINGLE_LIBRARY_BYTES = 1024L * 1024L * 1024L
     private const val MAX_TOTAL_NATIVE_BYTES = 1792L * 1024L * 1024L
@@ -280,9 +281,15 @@ internal object MinecraftArm64LibraryExtractor {
 
     fun readSnapshot(directory: File, expectedApkSha256: String): Arm64NativeLibrarySnapshot? {
         return try {
+            if (!expectedApkSha256.matches(Regex("^[a-fA-F0-9]{64}$"))) return null
+
             val root = directory.canonicalFile
             val manifestFile = File(root, MANIFEST_FILE)
-            if (!root.isDirectory || !manifestFile.isFile) return null
+            if (!root.isDirectory || !manifestFile.isFile ||
+                manifestFile.length() !in 1L..MAX_MANIFEST_BYTES
+            ) {
+                return null
+            }
 
             val properties = Properties()
             FileInputStream(manifestFile).use { input -> properties.load(input) }
@@ -292,39 +299,53 @@ internal object MinecraftArm64LibraryExtractor {
                 return null
             }
 
-            val names = properties.getProperty("library_names")
-                ?.split(',')
-                ?.filter { it.isNotBlank() }
-                ?: return null
+            val namesValue = properties.getProperty("library_names") ?: return null
+            val names = namesValue.split(',')
             if (names.size !in 1..MAX_LIBRARY_COUNT ||
-                names.any { !safeLibraryName.matches(it) } ||
+                names.any { it.isBlank() || !safeLibraryName.matches(it) } ||
                 names.toSet().size != names.size ||
                 "libminecraftpe.so" !in names
             ) {
                 return null
             }
 
+            val declaredCount = properties.getProperty("library_count")?.toIntOrNull()
+                ?: return null
+            if (declaredCount != names.size) return null
+
+            val totalBytes = properties.getProperty("total_bytes")?.toLongOrNull()
+                ?: return null
+            if (totalBytes !in 64L..MAX_TOTAL_NATIVE_BYTES) return null
+
+            var verifiedTotalBytes = 0L
             val records = names.map { name ->
                 val file = File(root, name).canonicalFile
                 if (file.parentFile != root || !file.isFile) return null
+
                 val size = properties.getProperty("library.$name.size")?.toLongOrNull()
                     ?: return null
+                if (size !in 64L..MAX_SINGLE_LIBRARY_BYTES ||
+                    size > MAX_TOTAL_NATIVE_BYTES - verifiedTotalBytes
+                ) {
+                    return null
+                }
+                verifiedTotalBytes += size
+
                 val hash = properties.getProperty("library.$name.sha256")
                     ?.takeIf { it.matches(Regex("^[a-fA-F0-9]{64}$")) }
+                    ?.lowercase()
                     ?: return null
                 if (file.length() != size) return null
                 ExtractedArm64Library(name, size, hash)
             }
-            val totalBytes = properties.getProperty("total_bytes")?.toLongOrNull()
-                ?: return null
-            if (records.sumOf { it.sizeBytes } != totalBytes) return null
+            if (verifiedTotalBytes != totalBytes) return null
 
             Arm64NativeLibrarySnapshot(
                 directory = root,
                 apkSha256 = expectedApkSha256.lowercase(),
                 buildVersion = properties.getProperty("build_version")?.ifBlank { null },
                 libraries = records.sortedBy { it.fileName },
-                totalBytes = totalBytes
+                totalBytes = verifiedTotalBytes
             )
         } catch (_: Exception) {
             null
