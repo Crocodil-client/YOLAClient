@@ -110,6 +110,7 @@ class ElfDynamicDependencyParserTest {
         data.put(3, 'F'.code.toByte())
         data.put(4, 2)
         data.put(5, 1)
+        data.putShort(18, 183.toShort())
         data.putInt(20, 1)
         data.putShort(54, programHeaderSize.toShort())
         data.putShort(56, 2.toShort())
