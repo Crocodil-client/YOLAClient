@@ -21,6 +21,23 @@ class MinecraftArm64LibraryExtractorTest {
     }
 
     @Test
+    fun storageGuardRejectsAChunkAfterExternalWritesConsumeTheReserve() {
+        val reserve = 64L * 1024L * 1024L
+        val chunk = 1024L * 1024L
+
+        assertTrue(
+            MinecraftArm64LibraryExtractor.hasEnoughStorage(
+                reserve + chunk + 1L, chunk, reserve
+            )
+        )
+        assertFalse(
+            MinecraftArm64LibraryExtractor.hasEnoughStorage(
+                reserve + chunk - 1L, chunk, reserve
+            )
+        )
+    }
+
+    @Test
     fun storagePreflightAvoidsOverflowForLargeValues() {
         assertFalse(
             MinecraftArm64LibraryExtractor.hasEnoughStorage(
