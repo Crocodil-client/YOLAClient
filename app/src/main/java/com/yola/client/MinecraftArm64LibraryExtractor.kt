@@ -52,8 +52,12 @@ internal object MinecraftArm64LibraryExtractor {
         }
 
         if (destination.exists()) {
-            return readSnapshot(destination, apkSha256)
+            val existing = readSnapshot(destination, apkSha256)
                 ?: throw IOException("Папка нативных библиотек существует, но её манифест не совпадает с APK.")
+            if (!verifyIntegrity(existing)) {
+                throw IOException("Сохранённые ARM64-библиотеки изменены или повреждены.")
+            }
+            return existing
         }
 
         val parent = destination.parentFile
@@ -245,11 +249,14 @@ internal object MinecraftArm64LibraryExtractor {
 
     /** Re-hashes every staged library before a future native host loads any of them. */
     fun verifyIntegrity(snapshot: Arm64NativeLibrarySnapshot): Boolean {
-        return snapshot.libraries.all { record ->
-            val file = File(snapshot.directory, record.fileName)
-            file.isFile && file.length() == record.sizeBytes &&
-                sha256(file) == record.sha256
-        }
+        return runCatching {
+            snapshot.libraries.all { record ->
+                val file = File(snapshot.directory, record.fileName).canonicalFile
+                file.parentFile == snapshot.directory.canonicalFile &&
+                    file.isFile && file.length() == record.sizeBytes &&
+                    sha256(file) == record.sha256
+            }
+        }.getOrDefault(false)
     }
 
     private fun sha256(file: File): String {
