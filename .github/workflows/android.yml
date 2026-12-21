@@ -32,8 +32,8 @@ jobs:
       - name: Collect APKs
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/YOLA-Launcher-Android-0.3.0-debug.apk
-          cp app/build/outputs/apk/release/app-release-unsigned.apk dist/YOLA-Launcher-Android-0.3.0-release-unsigned.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/YOLA-Launcher-Android-0.4.0-debug.apk
+          cp app/build/outputs/apk/release/app-release-unsigned.apk dist/YOLA-Launcher-Android-0.4.0-release-unsigned.apk
       - name: Upload APKs
         uses: actions/upload-artifact@v4
         with:
