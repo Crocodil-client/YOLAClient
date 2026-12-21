@@ -81,15 +81,15 @@ object MinecraftApkImporter {
             gameLibrarySizeBytes = nativeSnapshot.gameLibrary.sizeBytes,
             gameLibrarySoname = preferences.getString("game_library_soname", null),
             gameLibraryNeededLibraries = preferences.getString("game_library_needed", null)
-                ?.split("\\n")
+                ?.split("\n")
                 ?.filter { it.isNotBlank() }
                 ?: emptyList(),
             nativeLoadOrder = preferences.getString("native_load_order", null)
-                ?.split("\\n")
+                ?.split("\n")
                 ?.filter { it.isNotBlank() }
                 ?: emptyList(),
             nonPackagedDependencies = preferences.getString("external_dependencies", null)
-                ?.split("\\n")
+                ?.split("\n")
                 ?.filter { it.isNotBlank() }
                 ?: emptyList(),
             nativeLibraryDirectory = nativeSnapshot.directory.absolutePath,
@@ -242,9 +242,9 @@ object MinecraftApkImporter {
                 .putString("game_library_sha256", imported.gameLibrarySha256)
                 .putLong("game_library_size_bytes", imported.gameLibrarySizeBytes)
                 .putString("game_library_soname", imported.gameLibrarySoname)
-                .putString("game_library_needed", imported.gameLibraryNeededLibraries.joinToString("\\n"))
-                .putString("native_load_order", imported.nativeLoadOrder.joinToString("\\n"))
-                .putString("external_dependencies", imported.nonPackagedDependencies.joinToString("\\n"))
+                .putString("game_library_needed", imported.gameLibraryNeededLibraries.joinToString("\n"))
+                .putString("native_load_order", imported.nativeLoadOrder.joinToString("\n"))
+                .putString("external_dependencies", imported.nonPackagedDependencies.joinToString("\n"))
                 .putString("native_library_directory", imported.nativeLibraryDirectory)
                 .putInt("native_library_count", imported.nativeLibraryCount)
                 .putLong("native_library_bytes", imported.nativeLibraryBytes)
