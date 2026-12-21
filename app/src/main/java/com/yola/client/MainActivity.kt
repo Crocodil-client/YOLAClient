@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.StatFs
+import java.util.Locale
 import java.util.concurrent.Executors
 import android.content.SharedPreferences
 import org.json.JSONArray
@@ -69,6 +70,7 @@ private data class MinecraftInstallation(
 
 private data class DeviceCompatibility(
     val deviceLabel: String,
+    val details: List<String>,
     val warnings: List<String>
 )
 
@@ -158,28 +160,49 @@ class MainActivity : ComponentActivity() {
         } else {
             val memoryInfo = ActivityManager.MemoryInfo()
             activityManager.getMemoryInfo(memoryInfo)
+        var totalMemoryBytes = 0L
+        var glVersion = 0
+        if (activityManager == null) {
+            warnings += "Не удалось определить характеристики устройства."
+        } else {
+            val memoryInfo = ActivityManager.MemoryInfo()
+            activityManager.getMemoryInfo(memoryInfo)
+            totalMemoryBytes = memoryInfo.totalMem
             if (memoryInfo.totalMem <= MIN_MINECRAFT_RAM_BYTES) {
-                warnings += "ОЗУ устройства не превышает минимальный ориентир Minecraft (более 1 ГБ)."
+                warnings += "ОЗУ ниже предварительного порога YOLA в 1 ГиБ; это не официальный системный тест Minecraft."
             }
 
-            val glVersion = activityManager.deviceConfigurationInfo.reqGlEsVersion
+            glVersion = activityManager.deviceConfigurationInfo.reqGlEsVersion
             if (glVersion < MIN_MINECRAFT_GLES_VERSION) {
-                warnings += "Графическая система не подтверждает OpenGL ES 3.1 или выше."
+                warnings += "Заявленная версия OpenGL ES ниже предварительной цели YOLA 3.1."
             }
         }
 
         val availableStorage = StatFs(filesDir.absolutePath).availableBytes
         if (availableStorage < MIN_MINECRAFT_STORAGE_BYTES) {
-            warnings += "Свободного внутреннего места меньше 1 ГБ."
+            warnings += "Свободного внутреннего места меньше 1 ГиБ; импорт большого APK может не поместиться."
         }
 
         val manufacturer = Build.MANUFACTURER.replaceFirstChar { it.uppercase() }
         val model = Build.MODEL
+        val glMajor = glVersion ushr 16
+        val glMinor = glVersion and 0xffff
+        val details = buildList {
+            add("Android API: ${Build.VERSION.SDK_INT} • ${Build.VERSION.RELEASE}")
+            add("ABI: ${Build.SUPPORTED_ABIS.take(4).joinToString().ifBlank { "не определены" }}")
+            add("OpenGL ES заявлено системой: ${if (glVersion == 0) "не определено" else "$glMajor.$glMinor"}")
+            add("Физическая ОЗУ: ${formatGiB(totalMemoryBytes)} ГиБ")
+            add("Свободное место YOLA: ${formatGiB(availableStorage)} ГиБ")
+        }
         return DeviceCompatibility(
-            deviceLabel = "$manufacturer $model - Android ${Build.VERSION.RELEASE}",
+            deviceLabel = "$manufacturer $model",
+            details = details,
             warnings = warnings
         )
     }
+
+    private fun formatGiB(bytes: Long): String =
+        String.format(Locale.US, "%.2f", bytes.toDouble() / (1024.0 * 1024.0 * 1024.0))
 
     private fun loadModuleProfile() {
         if (!YolaNativeBridge.isAvailable) {
@@ -603,6 +626,14 @@ private fun YolaLauncherApp(
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold
                         )
+                        deviceCompatibility?.details?.forEach { detail ->
+                            Text(
+                                detail,
+                                color = Muted,
+                                fontSize = 11.sp,
+                                lineHeight = 16.sp
+                            )
+                        }
                         if (deviceCompatibility == null || deviceCompatibility.warnings.isEmpty()) {
                             Text(
                                 "Базовые проверки ОС, ОЗУ и графики не выявили ограничений. Это предварительная проверка, а не гарантия запуска игры.",
