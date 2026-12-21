@@ -7,6 +7,12 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+# Avoid running a full Android + Rust build for every intermediate commit
+# pushed to the same branch; only the newest revision needs an APK artifact.
+concurrency:
+  group: yola-android-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
