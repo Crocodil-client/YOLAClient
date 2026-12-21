@@ -16,6 +16,8 @@ YOLA 0.7.5 validates the full 64-byte ELF64 header for every extracted ARM64 lib
 
 YOLA 0.7.6 cleans up older imported APKs and extracted native-library folders after the replacement import's preferences have been committed successfully. Cleanup accepts only importer-owned file-name patterns whose canonical parent is the expected app-private directory, and always preserves the newly active APK and library directory. Temporary APKs from interrupted earlier imports and incomplete staging directories are also removed. If metadata commit reports failure, cleanup is skipped.
 
+YOLA 0.7.9 hardens restored native-library inventory manifests: it bounds manifest size, validates the declared library count, rejects invalid per-library and aggregate byte sizes, and avoids overflow while summing untrusted manifest values. Corrupt or inconsistent manifests are rejected rather than reused.
+
 The importer:
 - opens Android's Storage Access Framework document picker;
 - copies the selected file into YOLA's app-private `files/game-apks` directory;
