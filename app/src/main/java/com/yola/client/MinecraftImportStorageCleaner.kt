@@ -10,7 +10,7 @@ import java.io.File
  */
 internal object MinecraftImportStorageCleaner {
     private val importedApkName = Regex("^minecraft-[A-Za-z0-9._-]+-[a-fA-F0-9]{12}\\.apk$")
-    private val temporaryApkName = Regex("^minecraft-import-[A-Za-z0-9]+\\.apk$")
+    private val temporaryApkName = Regex("^minecraft-import-[A-Za-z0-9_-]+\\.apk$")
     private val runtimeDirectoryName = Regex("^[a-fA-F0-9]{16}$")
     private val stagingDirectoryName = Regex("^\\.[a-fA-F0-9]{16}\\.staging$")
 
