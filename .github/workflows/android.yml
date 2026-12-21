@@ -1,8 +1,8 @@
-name: YOLA Launcher Android APK
+name: YOLA Android + Rust Core
 
 on:
   push:
-    branches: [ main, feature/standalone-launcher, feature/performance-integration-foundation ]
+    branches: [ main, feature/standalone-launcher, feature/performance-integration-foundation, feature/rust-native-runtime ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
@@ -16,27 +16,51 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
         with:
-          gradle-version: '8.9'
-      - name: Build debug APK
+          targets: aarch64-linux-android, armv7-linux-androideabi
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Set up Android SDK and NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK
+        run: sdkmanager "ndk;27.2.12479018"
+
+      - name: Build Rust core for Android
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/27.2.12479018
+        run: |
+          cargo ndk -t arm64-v8a -t armeabi-v7a -o app/src/main/jniLibs build --manifest-path native/yola_core/Cargo.toml --release
+
+      - name: Run Rust core tests
+        run: cargo test --manifest-path native/yola_core/Cargo.toml
+
+      - name: Build Debug APK
         run: gradle :app:assembleDebug
-      - name: Build optimized release APK
+
+      - name: Build optimized Release APK
         run: gradle :app:assembleRelease
+
       - name: Collect APKs
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/YOLA-Launcher-Android-0.4.0-debug.apk
-          cp app/build/outputs/apk/release/app-release-unsigned.apk dist/YOLA-Launcher-Android-0.4.0-release-unsigned.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/YOLA-Launcher-Android-0.5.0-debug.apk
+          cp app/build/outputs/apk/release/app-release-unsigned.apk dist/YOLA-Launcher-Android-0.5.0-release-unsigned.apk
+
       - name: Upload APKs
         uses: actions/upload-artifact@v4
         with:
-          name: YOLA-Launcher-Android-0.4.0
+          name: YOLA-Launcher-Android-0.5.0
           path: dist/*.apk
           if-no-files-found: error
