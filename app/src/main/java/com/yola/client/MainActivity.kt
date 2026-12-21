@@ -154,14 +154,9 @@ class MainActivity : ComponentActivity() {
     private fun inspectDeviceCompatibility(): DeviceCompatibility {
         val warnings = mutableListOf<String>()
         val activityManager = getSystemService(ActivityManager::class.java)
-
-        if (activityManager == null) {
-            warnings += "Не удалось определить характеристики устройства."
-        } else {
-            val memoryInfo = ActivityManager.MemoryInfo()
-            activityManager.getMemoryInfo(memoryInfo)
         var totalMemoryBytes = 0L
         var glVersion = 0
+
         if (activityManager == null) {
             warnings += "Не удалось определить характеристики устройства."
         } else {
