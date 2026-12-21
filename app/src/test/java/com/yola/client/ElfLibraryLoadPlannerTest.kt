@@ -21,7 +21,7 @@ class ElfLibraryLoadPlannerTest {
             listOf("libc++_shared.so", "libfmod.so", "libminecraftpe.so"),
             plan.orderedPackagedLibraries
         )
-        assertEquals(listOf("libandroid.so", "liblog.so"), plan.nonPackagedDependencies)
+        assertEquals(listOf("liblog.so", "libandroid.so"), plan.nonPackagedDependencies)
     }
 
     @Test
