@@ -53,6 +53,9 @@ object MinecraftApkImporter {
 
         val versionName = preferences.getString("version_name", null) ?: return null
         val sha256 = preferences.getString("sha256", null) ?: return null
+        if (!sha256.matches(Regex("^[a-fA-F0-9]{64}$")) || sha256File(canonicalFile) != sha256) {
+            return null
+        }
         val versionCode = preferences.getLong("version_code", 0L)
         val nativeRoot = File(context.filesDir, "minecraft-runtime").canonicalFile
         val storedNativePath = preferences.getString("native_library_directory", null) ?: return null
@@ -61,6 +64,7 @@ object MinecraftApkImporter {
         if (nativeDirectory.parentFile != nativeRoot) return null
         val nativeSnapshot = MinecraftArm64LibraryExtractor.readSnapshot(nativeDirectory, sha256)
             ?: return null
+        if (!MinecraftArm64LibraryExtractor.verifyIntegrity(nativeSnapshot)) return null
 
         return ImportedMinecraftApk(
             versionName = versionName,
