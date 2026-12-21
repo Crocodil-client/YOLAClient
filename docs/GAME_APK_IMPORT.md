@@ -14,6 +14,9 @@ The importer:
 - requires `lib/arm64-v8a/libminecraftpe.so` in the APK archive;
 - validates the library's ELF magic, ELF64 class, little-endian encoding and AArch64 machine ID;
 - calculates a separate SHA-256 digest and byte size for `libminecraftpe.so`;
+- requests Android signing metadata for the imported APK;
+- when Minecraft is installed, compares the imported signing certificate lineage to the installed package and rejects a mismatch;
+- records the imported current signer fingerprint and whether it matched the installed package;
 - calculates and stores SHA-256 digests for both the APK and `libminecraftpe.so`, together with version name, resolved Bedrock build, version code, sizes and private file path;
 - restores the imported APK metadata when YOLA is reopened.
 
@@ -23,7 +26,9 @@ No broad storage permission is requested. The copy operation runs on a backgroun
 
 This stage accepts a single APK only. Split APK sets, XAPK/APKS containers and OBB files are not handled.
 
-The importer validates package metadata and the presence of the ARM64 game library. It does **not** verify the APK publisher certificate, establish that the supplied copy is licensed, install the APK, launch the imported game, or load any native module into Minecraft.
+If Minecraft is not installed, Android provides no local trusted signing identity for comparison in this flow. The APK can be stored and inspected, but its publisher identity remains unverified. The native runtime must refuse to load an unverified imported package.
+
+The importer validates package metadata and the presence of the ARM64 game library. It does not independently establish a Minecraft license or verify a publisher certificate against an externally pinned Microsoft certificate. A local signing-lineage match only proves that the imported package shares the signing identity of the Minecraft package installed on that device. The importer does not install the APK, launch the imported game, or load any native module into Minecraft.
 
 The existing "Launch Minecraft" action still opens an already-installed Minecraft app externally through Android. The imported APK is not yet connected to a hosted game Activity or native runtime.
 
