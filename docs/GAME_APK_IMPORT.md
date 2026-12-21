@@ -20,7 +20,8 @@ The importer:
 - when Minecraft is installed, compares the imported signing certificate lineage to the installed package and rejects a mismatch;
 - records the imported current signer fingerprint and whether it matched the installed package;
 - calculates and stores SHA-256 digests for the APK and every extracted ARM64 library, together with version name, resolved Bedrock build, version code, library inventory, sizes and private file paths;
-- parses the game's ELF64 dynamic table and records `DT_SONAME` and ordered `DT_NEEDED` entries for a later version-gated loader preflight;
+- parses each extracted ELF64 dynamic table, records `DT_SONAME`/`DT_NEEDED`, and builds a dependency-first order for the packaged libraries reachable from `libminecraftpe.so`;
+- lists dependencies not bundled in the APK separately; the current Android device's system-library availability is not guessed;
 - restores the imported APK metadata when YOLA is reopened.
 
 No broad storage permission is requested. The copy operation runs on a background executor so a large APK does not block the launcher UI.
@@ -31,7 +32,7 @@ This stage accepts a single APK only. Split APK sets, XAPK/APKS containers and O
 
 If Minecraft is not installed, Android provides no local trusted signing identity for comparison in this flow. The APK can be stored and inspected, but its publisher identity remains unverified. The native runtime must refuse to load an unverified imported package.
 
-The importer validates package metadata and the presence of the ARM64 game library. It does not independently establish a Minecraft license or verify a publisher certificate against an externally pinned Microsoft certificate. A local signing-lineage match only proves that the imported package shares the signing identity of the Minecraft package installed on that device. The importer does not install the APK, launch the imported game, create a hosted GameActivity, resolve the Android system-library set, or load any native module into Minecraft. The ELF dependency list is an inventory only; it is not yet a proven load order for every Android version. Extracted `.so` files remain inert files in YOLA's private storage.
+The importer validates package metadata and the presence of the ARM64 game library. It does not independently establish a Minecraft license or verify a publisher certificate against an externally pinned Microsoft certificate. A local signing-lineage match only proves that the imported package shares the signing identity of the Minecraft package installed on that device. The importer does not install the APK, launch the imported game, create a hosted GameActivity, resolve the Android system-library set, or load any native module into Minecraft. The packaged-library plan is derived from static `DT_NEEDED` metadata and detects cycles/duplicate SONAMEs. It is not yet a proven load order for every Android version, because system-library availability, Android linker namespaces, and version-specific preloads still need device/runtime validation. Extracted `.so` files remain inert files in YOLA's private storage.
 
 The existing "Launch Minecraft" action still opens an already-installed Minecraft app externally through Android. The imported APK is not yet connected to a hosted game Activity or native runtime.
 
