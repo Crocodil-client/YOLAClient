@@ -3,6 +3,8 @@ package com.yola.client
 import android.content.SharedPreferences
 import android.os.Bundle
 import android.os.SystemClock
+import android.content.Context
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Canvas
@@ -27,7 +29,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -80,7 +82,8 @@ private fun ClientPreviewScreen(enabled: Set<String>, prefs: SharedPreferences, 
     var preset by remember { mutableStateOf(prefs.getString("preview_performance", "Баланс") ?: "Баланс") }
     val clicks = remember { mutableStateListOf<Long>() }
     var cps by remember { mutableIntStateOf(0) }
-    val refreshHz = LocalView.current.display?.refreshRate?.toInt()?.coerceAtLeast(1) ?: 0
+    val context = LocalContext.current
+    val refreshHz = remember(context) { screenRefreshRateHz(context) }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -286,3 +289,13 @@ private fun KeyButton(label: String, onClick: () -> Unit) {
         Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }
 }
+
+
+@Suppress("DEPRECATION")
+private fun screenRefreshRateHz(context: Context): Int =
+    context.getSystemService(WindowManager::class.java)
+        ?.defaultDisplay
+        ?.refreshRate
+        ?.toInt()
+        ?.coerceAtLeast(1)
+        ?: 0
