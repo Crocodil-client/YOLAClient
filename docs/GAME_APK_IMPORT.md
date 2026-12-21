@@ -34,7 +34,7 @@ If Minecraft is not installed, Android provides no local trusted signing identit
 
 The importer validates package metadata and the presence of the ARM64 game library. It does not independently establish a Minecraft license or verify a publisher certificate against an externally pinned Microsoft certificate. A local signing-lineage match only proves that the imported package shares the signing identity of the Minecraft package installed on that device. The importer does not install the APK, launch the imported game, create a hosted GameActivity, resolve the Android system-library set, or load any native module into Minecraft. The packaged-library plan is derived from static `DT_NEEDED` metadata and detects cycles/duplicate SONAMEs. It is not yet a proven load order for every Android version, because system-library availability, Android linker namespaces, and version-specific preloads still need device/runtime validation. Extracted `.so` files remain inert files in YOLA's private storage.
 
-The existing "Launch Minecraft" action still opens an already-installed Minecraft app externally through Android. The imported APK is not yet connected to a hosted game Activity or native runtime.
+The existing "Launch Minecraft" action still opens an already-installed Minecraft app externally through Android. The imported APK is not yet connected to a hosted game Activity or native runtime. The launcher diagnostics now show the device Android API level, supported ABIs, system-reported OpenGL ES version, physical RAM and free private storage. RAM/OpenGL/storage warnings are explicitly YOLA preflight heuristics, not a claim of official Minecraft device certification.
 
 ## Next integration steps
 
