@@ -6,6 +6,8 @@ YOLA 0.7.0 adds a single-APK import flow for a user-provided Minecraft Bedrock p
 
 YOLA 0.7.1 adds a device preflight panel showing the Android API level, supported ABIs, system-reported OpenGL ES version, physical RAM and free private storage. Its RAM, graphics and storage thresholds are preliminary YOLA heuristics only; they are not official Minecraft compatibility requirements and do not certify a device.
 
+YOLA 0.7.2 estimates the uncompressed size of ARM64 native libraries from the APK ZIP directory before extraction. It checks available private-storage space and keeps a 64 MiB reserve; extraction is still guarded by streaming size limits and cleanup if a write fails.
+
 The importer:
 - opens Android's Storage Access Framework document picker;
 - copies the selected file into YOLA's app-private `files/game-apks` directory;
