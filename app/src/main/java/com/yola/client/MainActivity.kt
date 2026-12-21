@@ -1,5 +1,6 @@
 package com.yola.client
 
+import android.app.ActivityManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -45,7 +46,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 private const val MINECRAFT_PACKAGE = "com.mojang.minecraftpe"
-private const val LAUNCHER_VERSION = "0.3.0"
+private const val LAUNCHER_VERSION = "0.4.0"
+private const val MIN_MINECRAFT_RAM_BYTES = 1L * 1024L * 1024L * 1024L
+private const val MIN_MINECRAFT_GLES_VERSION = 0x00030001
 
 private val Background = Color(0xFF0C0913)
 private val Panel = Color(0xFF191326)
@@ -57,9 +60,15 @@ private data class MinecraftInstallation(
     val versionName: String?
 )
 
+private data class DeviceCompatibility(
+    val deviceLabel: String,
+    val warnings: List<String>
+)
+
 class MainActivity : ComponentActivity() {
     private var minecraftInstallation by mutableStateOf<MinecraftInstallation?>(null)
     private var statusMessage by mutableStateOf<String?>(null)
+    private var deviceCompatibility by mutableStateOf<DeviceCompatibility?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -69,6 +78,7 @@ class MainActivity : ComponentActivity() {
             YolaLauncherApp(
                 installation = minecraftInstallation,
                 statusMessage = statusMessage,
+                deviceCompatibility = deviceCompatibility,
                 onLaunchMinecraft = ::launchMinecraft,
                 onRefresh = ::refreshMinecraftInstallation,
                 onOpenStore = ::openMinecraftStore
@@ -96,7 +106,35 @@ class MainActivity : ComponentActivity() {
         } catch (_: PackageManager.NameNotFoundException) {
             null
         }
+        deviceCompatibility = inspectDeviceCompatibility()
         statusMessage = null
+    }
+
+    private fun inspectDeviceCompatibility(): DeviceCompatibility {
+        val warnings = mutableListOf<String>()
+        val activityManager = getSystemService(ActivityManager::class.java)
+
+        if (activityManager == null) {
+            warnings += "Не удалось определить характеристики устройства."
+        } else {
+            val memoryInfo = ActivityManager.MemoryInfo()
+            activityManager.getMemoryInfo(memoryInfo)
+            if (memoryInfo.totalMem <= MIN_MINECRAFT_RAM_BYTES) {
+                warnings += "ОЗУ устройства не превышает минимальный ориентир Minecraft (более 1 ГБ)."
+            }
+
+            val glVersion = activityManager.deviceConfigurationInfo.reqGlEsVersion
+            if (glVersion < MIN_MINECRAFT_GLES_VERSION) {
+                warnings += "Графическая система не подтверждает OpenGL ES 3.1 или выше."
+            }
+        }
+
+        val manufacturer = Build.MANUFACTURER.replaceFirstChar { it.uppercase() }
+        val model = Build.MODEL
+        return DeviceCompatibility(
+            deviceLabel = "$manufacturer $model - Android ${Build.VERSION.RELEASE}",
+            warnings = warnings
+        )
     }
 
     private fun launchMinecraft() {
@@ -142,6 +180,7 @@ class MainActivity : ComponentActivity() {
 private fun YolaLauncherApp(
     installation: MinecraftInstallation?,
     statusMessage: String?,
+    deviceCompatibility: DeviceCompatibility?,
     onLaunchMinecraft: () -> Unit,
     onRefresh: () -> Unit,
     onOpenStore: () -> Unit
@@ -252,6 +291,48 @@ private fun YolaLauncherApp(
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
                         ) {
                             Text("ПРОВЕРИТЬ УСТАНОВКУ")
+                        }
+                    }
+                }
+
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(containerColor = Panel)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(9.dp)
+                    ) {
+                        Text(
+                            "СОВМЕСТИМОСТЬ УСТРОЙСТВА",
+                            color = Accent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.3.sp
+                        )
+                        Text(
+                            deviceCompatibility?.deviceLabel ?: "Определение устройства...",
+                            color = Color.White,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (deviceCompatibility == null || deviceCompatibility.warnings.isEmpty()) {
+                            Text(
+                                "Базовые проверки ОС, ОЗУ и графики не выявили ограничений. Это предварительная проверка, а не гарантия запуска игры.",
+                                color = Muted,
+                                fontSize = 12.sp,
+                                lineHeight = 18.sp
+                            )
+                        } else {
+                            deviceCompatibility.warnings.forEach { warning ->
+                                Text(
+                                    "- $warning",
+                                    color = Color(0xFFFFC2CE),
+                                    fontSize = 12.sp,
+                                    lineHeight = 18.sp
+                                )
+                            }
                         }
                     }
                 }
