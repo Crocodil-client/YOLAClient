@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- Imported game binaries are large and tied to the source installation. -->
+    <exclude domain="file" path="game-apks/" />
+    <exclude domain="file" path="minecraft-runtime/" />
+</full-backup-content>
