@@ -89,6 +89,7 @@ class MainActivity : ComponentActivity() {
     private var moduleMessage by mutableStateOf<String?>(null)
     private var importedGame by mutableStateOf<ImportedMinecraftApk?>(null)
     private var isImportingGame by mutableStateOf(false)
+    private var isRestoringImportedGame by mutableStateOf(false)
     private val importExecutor = Executors.newSingleThreadExecutor()
     private val gameApkPicker = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -99,7 +100,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         refreshMinecraftInstallation()
-        importedGame = MinecraftApkImporter.restore(this)
+        restoreImportedGame()
         nativeRuntimeStatus = YolaNativeBridge.status()
         loadModuleProfile()
 
@@ -113,6 +114,7 @@ class MainActivity : ComponentActivity() {
                 moduleMessage = moduleMessage,
                 importedGame = importedGame,
                 isImportingGame = isImportingGame,
+                isRestoringImportedGame = isRestoringImportedGame,
                 onImportGameApk = ::openGameApkPicker,
                 onToggleModule = ::toggleModule,
                 onLaunchMinecraft = ::launchMinecraft,
@@ -259,6 +261,22 @@ class MainActivity : ComponentActivity() {
         moduleMessage = "Профиль проверен Rust и сохранён. Открой предпросмотр HUD, чтобы проверить модули."
     }
 
+    private fun restoreImportedGame() {
+        isRestoringImportedGame = true
+        importExecutor.execute {
+            val result = runCatching { MinecraftApkImporter.restore(this) }
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    importedGame = result.getOrNull()
+                    isRestoringImportedGame = false
+                    if (result.isFailure) {
+                        statusMessage = "Не удалось проверить сохранённый APK: ${result.exceptionOrNull()?.message ?: "ошибка проверки"}"
+                    }
+                }
+            }
+        }
+    }
+
     private fun openGameApkPicker() {
         if (isImportingGame) return
         gameApkPicker.launch(
@@ -350,6 +368,7 @@ private fun YolaLauncherApp(
     moduleMessage: String?,
     importedGame: ImportedMinecraftApk?,
     isImportingGame: Boolean,
+    isRestoringImportedGame: Boolean,
     onImportGameApk: () -> Unit,
     onToggleModule: (String, Boolean) -> Unit,
     onLaunchMinecraft: () -> Unit,
@@ -467,12 +486,18 @@ private fun YolaLauncherApp(
 
                         OutlinedButton(
                             onClick = onImportGameApk,
-                            enabled = !isImportingGame,
+                            enabled = !isImportingGame && !isRestoringImportedGame,
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(15.dp),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
                         ) {
-                            Text(if (isImportingGame) "ИМПОРТ APK..." else "ИМПОРТИРОВАТЬ ЛИЦЕНЗИОННЫЙ APK BEDROCK")
+                            Text(
+                                when {
+                                    isRestoringImportedGame -> "ПРОВЕРКА СОХРАНЁННОГО APK..."
+                                    isImportingGame -> "ИМПОРТ APK..."
+                                    else -> "ИМПОРТИРОВАТЬ ЛИЦЕНЗИОННЫЙ APK BEDROCK"
+                                }
+                            )
                         }
 
                         if (importedGame != null) {
