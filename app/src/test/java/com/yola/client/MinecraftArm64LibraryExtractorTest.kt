@@ -2,6 +2,7 @@ package com.yola.client
 
 import java.io.File
 import java.nio.file.Files
+import java.util.Properties
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
@@ -149,6 +150,90 @@ class MinecraftArm64LibraryExtractorTest {
 
             assertFalse(MinecraftArm64LibraryExtractor.verifyIntegrity(snapshot))
         }
+    }
+
+    @Test
+    fun rejectsManifestWhenDeclaredLibraryCountDoesNotMatchInventory() {
+        withTempDirectory { root ->
+            val apk = createApk(
+                root,
+                mapOf("lib/arm64-v8a/libminecraftpe.so" to fakeElf())
+            )
+            val destination = File(root, "runtime/count")
+            val apkSha = "1".repeat(64)
+            MinecraftArm64LibraryExtractor.extract(apk, destination, apkSha, null)
+
+            editManifest(destination) { properties ->
+                properties.setProperty("library_count", "2")
+            }
+
+            assertTrue(MinecraftArm64LibraryExtractor.readSnapshot(destination, apkSha) == null)
+        }
+    }
+
+    @Test
+    fun rejectsManifestWithImpossibleLibrarySizesAndTotals() {
+        withTempDirectory { root ->
+            val apk = createApk(
+                root,
+                mapOf("lib/arm64-v8a/libminecraftpe.so" to fakeElf())
+            )
+            val destination = File(root, "runtime/size")
+            val apkSha = "2".repeat(64)
+            MinecraftArm64LibraryExtractor.extract(apk, destination, apkSha, null)
+
+            editManifest(destination) { properties ->
+                properties.setProperty("library.libminecraftpe.so.size", Long.MAX_VALUE.toString())
+                properties.setProperty("total_bytes", Long.MAX_VALUE.toString())
+            }
+
+            assertTrue(MinecraftArm64LibraryExtractor.readSnapshot(destination, apkSha) == null)
+        }
+    }
+
+    @Test
+    fun rejectsManifestTotalsOutsideTheExtractorLimit() {
+        withTempDirectory { root ->
+            val apk = createApk(
+                root,
+                mapOf("lib/arm64-v8a/libminecraftpe.so" to fakeElf())
+            )
+            val destination = File(root, "runtime/total")
+            val apkSha = "3".repeat(64)
+            MinecraftArm64LibraryExtractor.extract(apk, destination, apkSha, null)
+
+            listOf("-1", "0", Long.MAX_VALUE.toString()).forEach { invalidTotal ->
+                editManifest(destination) { properties ->
+                    properties.setProperty("total_bytes", invalidTotal)
+                }
+                assertTrue(MinecraftArm64LibraryExtractor.readSnapshot(destination, apkSha) == null)
+            }
+        }
+    }
+
+    @Test
+    fun rejectsOversizedManifestBeforeParsingProperties() {
+        withTempDirectory { root ->
+            val apk = createApk(
+                root,
+                mapOf("lib/arm64-v8a/libminecraftpe.so" to fakeElf())
+            )
+            val destination = File(root, "runtime/manifest")
+            val apkSha = "4".repeat(64)
+            MinecraftArm64LibraryExtractor.extract(apk, destination, apkSha, null)
+            File(destination, "yola-native-libraries.properties")
+                .writeBytes(ByteArray(128 * 1024 + 1) { 'x'.code.toByte() })
+
+            assertTrue(MinecraftArm64LibraryExtractor.readSnapshot(destination, apkSha) == null)
+        }
+    }
+
+    private fun editManifest(directory: File, edit: (Properties) -> Unit) {
+        val manifest = File(directory, "yola-native-libraries.properties")
+        val properties = Properties()
+        manifest.inputStream().use { properties.load(it) }
+        edit(properties)
+        manifest.outputStream().buffered().use { properties.store(it, "test manifest") }
     }
 
     private fun createApk(root: File, entries: Map<String, ByteArray>): File {
