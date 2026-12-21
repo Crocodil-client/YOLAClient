@@ -3,6 +3,7 @@ package com.yola.client
 import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.content.pm.SigningInfo
 import android.net.Uri
 import android.os.Build
 import java.io.File
@@ -25,6 +26,8 @@ data class ImportedMinecraftApk(
     val sizeBytes: Long,
     val gameLibrarySha256: String,
     val gameLibrarySizeBytes: Long,
+    val signerSha256: String?,
+    val signatureVerifiedAgainstInstalledGame: Boolean,
     val filePath: String
 )
 
@@ -65,6 +68,9 @@ object MinecraftApkImporter {
             sizeBytes = preferences.getLong("size_bytes", canonicalFile.length()),
             gameLibrarySha256 = librarySha256,
             gameLibrarySizeBytes = preferences.getLong("game_library_size_bytes", 0L),
+            signerSha256 = preferences.getString("signer_sha256", null),
+            signatureVerifiedAgainstInstalledGame =
+                preferences.getBoolean("signature_verified", false),
             filePath = canonicalFile.absolutePath
         )
     }
@@ -114,6 +120,21 @@ object MinecraftApkImporter {
                 )
             }
 
+            val apkSigningIdentity = packageInfo.signingInfo?.toYolaSigningIdentity()
+            val installedSigningIdentity = readInstalledSigningIdentity(context.packageManager)
+            if (installedSigningIdentity != null) {
+                if (apkSigningIdentity == null ||
+                    !MinecraftSigningIdentityMatcher.matches(
+                        installedSigningIdentity,
+                        apkSigningIdentity
+                    )
+                ) {
+                    throw IllegalArgumentException(
+                        "Подпись импортируемого APK не совпадает с установленным Minecraft. Файл отклонён."
+                    )
+                }
+            }
+
             val gameLibrary = inspectArm64GameLibrary(temporaryFile)
             val versionName = packageInfo.versionName?.takeIf { it.isNotBlank() } ?: "unknown"
             val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -143,6 +164,11 @@ object MinecraftApkImporter {
                 sizeBytes = copiedBytes,
                 gameLibrarySha256 = gameLibrary.sha256,
                 gameLibrarySizeBytes = gameLibrary.sizeBytes,
+                signerSha256 = apkSigningIdentity?.currentSigners
+                    ?.sorted()
+                    ?.joinToString(","),
+                signatureVerifiedAgainstInstalledGame =
+                    installedSigningIdentity != null && apkSigningIdentity != null,
                 filePath = destination.canonicalPath
             )
 
@@ -156,6 +182,11 @@ object MinecraftApkImporter {
                 .putLong("size_bytes", imported.sizeBytes)
                 .putString("game_library_sha256", imported.gameLibrarySha256)
                 .putLong("game_library_size_bytes", imported.gameLibrarySizeBytes)
+                .putString("signer_sha256", imported.signerSha256)
+                .putBoolean(
+                    "signature_verified",
+                    imported.signatureVerifiedAgainstInstalledGame
+                )
                 .apply()
 
             return imported
@@ -234,13 +265,54 @@ object MinecraftApkImporter {
 
     @Suppress("DEPRECATION")
     private fun readPackageInfo(packageManager: PackageManager, apk: File): PackageInfo? {
+        val flags = PackageManager.GET_SIGNING_CERTIFICATES.toLong()
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             packageManager.getPackageArchiveInfo(
                 apk.absolutePath,
-                PackageManager.PackageInfoFlags.of(0L)
+                PackageManager.PackageInfoFlags.of(flags)
             )
         } else {
-            packageManager.getPackageArchiveInfo(apk.absolutePath, 0)
+            packageManager.getPackageArchiveInfo(apk.absolutePath, flags.toInt())
         }
     }
+
+    @Suppress("DEPRECATION")
+    private fun readInstalledSigningIdentity(packageManager: PackageManager): YolaSigningIdentity? {
+        val flags = PackageManager.GET_SIGNING_CERTIFICATES.toLong()
+        val installedInfo = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.getPackageInfo(
+                    "com.mojang.minecraftpe",
+                    PackageManager.PackageInfoFlags.of(flags)
+                )
+            } else {
+                packageManager.getPackageInfo("com.mojang.minecraftpe", flags.toInt())
+            }
+        } catch (_: PackageManager.NameNotFoundException) {
+            return null
+        }
+        return installedInfo.signingInfo?.toYolaSigningIdentity()
+    }
+
+    private fun SigningInfo.toYolaSigningIdentity(): YolaSigningIdentity {
+        val current = apkContentsSigners
+            .orEmpty()
+            .map { signer -> toHex(MessageDigest.getInstance("SHA-256").digest(signer.toByteArray())) }
+            .toSet()
+        val history = (if (hasMultipleSigners()) apkContentsSigners else signingCertificateHistory)
+            .orEmpty()
+            .map { signer -> toHex(MessageDigest.getInstance("SHA-256").digest(signer.toByteArray())) }
+            .toSet()
+        return YolaSigningIdentity(
+            currentSigners = current,
+            certificateHistory = history,
+            hasMultipleSigners = hasMultipleSigners()
+        )
+    }
 }
+
+internal data class YolaSigningIdentity(
+    val currentSigners: Set<String>,
+    val certificateHistory: Set<String>,
+    val hasMultipleSigners: Boolean
+)
