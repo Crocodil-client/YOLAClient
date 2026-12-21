@@ -128,6 +128,7 @@ object MinecraftApkImporter {
         }
 
         val temporaryFile = File.createTempFile("minecraft-import-", ".apk", importDirectory)
+        var newlyCreatedNativeDirectory: File? = null
         try {
             val apkDigest = MessageDigest.getInstance("SHA-256")
             var copiedBytes = 0L
@@ -200,6 +201,9 @@ object MinecraftApkImporter {
             val apkSha256 = toHex(apkDigest.digest())
             val nativeRoot = File(context.filesDir, "minecraft-runtime")
             val nativeDirectory = File(nativeRoot, apkSha256.take(16))
+            if (!nativeDirectory.exists()) {
+                newlyCreatedNativeDirectory = nativeDirectory
+            }
             val nativeSnapshot = MinecraftArm64LibraryExtractor.extract(
                 temporaryFile,
                 nativeDirectory,
@@ -259,7 +263,7 @@ object MinecraftApkImporter {
                 filePath = destination.canonicalPath
             )
 
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val preferencesSaved = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .putString("path", imported.filePath)
                 .putString("version_name", imported.versionName)
@@ -281,11 +285,23 @@ object MinecraftApkImporter {
                     "signature_verified",
                     imported.signatureVerifiedAgainstInstalledGame
                 )
-                .apply()
+                .commit()
 
+            if (!preferencesSaved) {
+                throw IOException("Не удалось сохранить метаданные импортированного Minecraft APK.")
+            }
+
+            // Delete superseded imports only after the new reference has been persisted.
+            MinecraftImportStorageCleaner.cleanup(
+                importDirectory = importDirectory,
+                runtimeRoot = nativeRoot,
+                keepApk = destination,
+                keepNativeDirectory = nativeSnapshot.directory
+            )
             return imported
         } catch (error: Exception) {
             temporaryFile.delete()
+            newlyCreatedNativeDirectory?.deleteRecursively()
             throw error
         }
     }
