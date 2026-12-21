@@ -12,6 +12,8 @@ YOLA 0.7.3 also checks available private-storage space during the APK copy itsel
 
 YOLA 0.7.4 repeats the free-space check before each extracted native-library write chunk. If other app or system activity consumes storage after the initial size estimate, extraction stops before consuming the 64 MiB reserve and the temporary staging directory is removed.
 
+YOLA 0.7.5 validates the full 64-byte ELF64 header for every extracted ARM64 library. The format gate checks little-endian encoding, AArch64 machine ID, shared-object type (ET_DYN), ELF version, header size, and bounded program-header entry/count fields. This rejects malformed or wrong-type inputs earlier; it still does not guarantee Android linker compatibility or Minecraft runtime compatibility.
+
 The importer:
 - opens Android's Storage Access Framework document picker;
 - copies the selected file into YOLA's app-private `files/game-apks` directory;
