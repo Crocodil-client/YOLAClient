@@ -1,0 +1,34 @@
+# YOLA Bedrock APK Import
+
+## What is implemented
+
+YOLA 0.7.0 adds a single-APK import flow for a user-provided Minecraft Bedrock package.
+
+The importer:
+- opens Android's Storage Access Framework document picker;
+- copies the selected file into YOLA's app-private `files/game-apks` directory;
+- limits the copied APK to 2 GiB;
+- parses the Android package metadata and requires package ID `com.mojang.minecraftpe`;
+- requires `lib/arm64-v8a/libminecraftpe.so` in the APK archive;
+- calculates and stores a SHA-256 digest, version name, version code, size and private file path;
+- restores the imported APK metadata when YOLA is reopened.
+
+No broad storage permission is requested. The copy operation runs on a background executor so a large APK does not block the launcher UI.
+
+## Current limits
+
+This stage accepts a single APK only. Split APK sets, XAPK/APKS containers and OBB files are not handled.
+
+The importer validates package metadata and the presence of the ARM64 game library. It does **not** verify the APK publisher certificate, establish that the supplied copy is licensed, install the APK, launch the imported game, or load any native module into Minecraft.
+
+The existing "Launch Minecraft" action still opens an already-installed Minecraft app externally through Android. The imported APK is not yet connected to a hosted game Activity or native runtime.
+
+## Next integration steps
+
+1. Add a signature-verification policy for the supported official Bedrock package.
+2. Extract and validate the required game files into an isolated version directory.
+3. Port the hosted game Activity and native preloader lifecycle from the selected upstream base, preserving third-party notices and auditing every submodule/dependency license.
+4. Connect the native game's GL present boundary to YOLA's Dear ImGui menu.
+5. Gate all game-specific adapters by the exact package build and verified runtime signatures.
+
+Do not mark an imported game as launchable until the host boot, world-entry, clean-exit and relaunch checks pass on a physical device.
