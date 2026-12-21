@@ -154,4 +154,4 @@ private:
 };
 } // namespace
 
-PL_REGISTER_MOD(YolaClient, YolaClient::YolaClient())
+PL_REGISTER_MOD(YolaClient, YolaClient())
