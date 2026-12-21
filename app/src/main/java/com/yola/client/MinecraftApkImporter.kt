@@ -263,6 +263,9 @@ object MinecraftApkImporter {
                 filePath = destination.canonicalPath
             )
 
+            // A commit failure is ambiguous; keep the new native directory rather than
+            // risk deleting data referenced by partially persisted preferences.
+            newlyCreatedNativeDirectory = null
             val preferencesSaved = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .putString("path", imported.filePath)
