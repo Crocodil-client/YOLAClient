@@ -88,3 +88,8 @@ YOLA will not claim native in-game integration until a documented, version-compa
 3. Record the exact Minecraft package version/build and Android version/ABI from the test device.
 4. Evaluate official Add-On/Script API capabilities separately from the native-client requirement.
 5. Only implement an in-game feature after its rendering and input path is documented and tested.
+
+
+## Broad Samsung support target
+
+YOLA must not be hard-coded for one Galaxy model. The launcher minimum OS target is Android 9 (API 28). Runtime checks are advisory only; they must not claim that a device is compatible solely because its manufacturer is Samsung. Compatibility must be validated against the exact Minecraft release, Android version, GPU/OpenGL ES driver, available RAM, and physical-device launch tests. Maintain a test matrix across representative Galaxy A, M, F, and S series devices where hardware is available; do not claim every model has passed until it has been tested.
