@@ -145,6 +145,17 @@ object MinecraftApkImporter {
                         if (copiedBytes > MAX_APK_SIZE_BYTES) {
                             throw IOException("APK превышает допустимый размер 2 ГБ.")
                         }
+                        val availableBytes = temporaryFile.parentFile?.usableSpace ?: 0L
+                        if (!MinecraftArm64LibraryExtractor.hasEnoughStorage(
+                                availableBytes,
+                                read.toLong()
+                            )
+                        ) {
+                            throw IOException(
+                                "Недостаточно свободного места для продолжения импорта APK. " +
+                                    "YOLA сохраняет резерв 64 МиБ."
+                            )
+                        }
                         apkDigest.update(buffer, 0, read)
                         output.write(buffer, 0, read)
                     }
