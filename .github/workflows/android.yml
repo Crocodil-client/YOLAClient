@@ -2,7 +2,7 @@ name: YOLA Android + Rust Core
 
 on:
   push:
-    branches: [ main, feature/standalone-launcher, feature/performance-integration-foundation, feature/rust-native-runtime ]
+    branches: [ main, feature/standalone-launcher, feature/performance-integration-foundation, feature/rust-native-runtime, feature/yola-game-apk-import ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
