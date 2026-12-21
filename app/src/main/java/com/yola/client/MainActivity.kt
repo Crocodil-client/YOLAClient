@@ -45,7 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 private const val MINECRAFT_PACKAGE = "com.mojang.minecraftpe"
-private const val LAUNCHER_VERSION = "0.2.0"
+private const val LAUNCHER_VERSION = "0.3.0"
 
 private val Background = Color(0xFF0C0913)
 private val Panel = Color(0xFF191326)
