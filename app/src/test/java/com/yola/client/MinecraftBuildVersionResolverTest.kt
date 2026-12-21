@@ -41,4 +41,19 @@ class MinecraftBuildVersionResolverTest {
     fun rejectsUuidAndUnrecognizedVersionCode() {
         assertNull(MinecraftBuildVersionResolver.resolve("instance-2f31-uuid", 123456L))
     }
+    @Test
+    fun normalizesManifestVersionWithoutLeadingOne() {
+        assertEquals("1.26.40.27", MinecraftBuildVersionResolver.resolve("26.40.27", 0L))
+    }
+
+    @Test
+    fun stripsManifestChannelSuffixBeforeResolving() {
+        assertEquals("1.26.40.30", MinecraftBuildVersionResolver.resolve("1.26.40-beta", 972604030L))
+    }
+
+    @Test
+    fun rejectsUnrecognizedNumericVersionCode() {
+        assertNull(MinecraftBuildVersionResolver.resolve(null, 123456789L))
+    }
+
 }
