@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.StatFs
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -48,6 +49,7 @@ import androidx.compose.ui.unit.sp
 private const val MINECRAFT_PACKAGE = "com.mojang.minecraftpe"
 private const val LAUNCHER_VERSION = "0.4.0"
 private const val MIN_MINECRAFT_RAM_BYTES = 1L * 1024L * 1024L * 1024L
+private const val MIN_MINECRAFT_STORAGE_BYTES = 1L * 1024L * 1024L * 1024L
 private const val MIN_MINECRAFT_GLES_VERSION = 0x00030001
 
 private val Background = Color(0xFF0C0913)
@@ -127,6 +129,11 @@ class MainActivity : ComponentActivity() {
             if (glVersion < MIN_MINECRAFT_GLES_VERSION) {
                 warnings += "Графическая система не подтверждает OpenGL ES 3.1 или выше."
             }
+        }
+
+        val availableStorage = StatFs(filesDir.absolutePath).availableBytes
+        if (availableStorage < MIN_MINECRAFT_STORAGE_BYTES) {
+            warnings += "Свободного внутреннего места меньше 1 ГБ."
         }
 
         val manufacturer = Build.MANUFACTURER.replaceFirstChar { it.uppercase() }
