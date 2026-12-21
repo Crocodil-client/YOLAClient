@@ -4,6 +4,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val nativeAbis = listOf("arm64-v8a", "armeabi-v7a")
+
 android {
     namespace = "com.yola.client"
     compileSdk = 35
@@ -12,8 +14,12 @@ android {
         applicationId = "com.yola.client"
         minSdk = 28
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = 5
+        versionName = "0.5.0"
+
+        ndk {
+            abiFilters += nativeAbis
+        }
     }
 
     buildFeatures {
@@ -38,6 +44,12 @@ android {
 
     kotlinOptions {
         jvmTarget = "17"
+    }
+
+    sourceSets {
+        getByName("main") {
+            jniLibs.srcDir("src/main/jniLibs")
+        }
     }
 }
 
