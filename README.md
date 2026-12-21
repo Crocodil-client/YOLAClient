@@ -4,7 +4,7 @@ YOLA is a standalone Android launcher project for Minecraft Bedrock. Its longer-
 
 ## Current version
 
-- App version: **0.7.6** (versionCode 13)
+- App version: **0.7.7** (versionCode 14)
 - Android application ID: `com.yola.client`
 - Minimum Android version: Android 9 (API 28)
 - Compile / target SDK: 35
@@ -24,6 +24,7 @@ The launcher version shown in the UI is read from the generated Android `BuildCo
 - Rechecks free private storage before each extraction chunk and removes incomplete staging data if the reserve cannot be preserved.
 - Checks free private storage during APK copying and preserves the same 64 MiB reserve.
 - Removes superseded imported APKs and extracted native-library directories only after the replacement metadata has been synchronously saved; cleanup is constrained to YOLA's private import/runtime folders.
+- Excludes imported APKs and extracted runtime libraries from cloud backups and device-to-device backup transfers, while leaving profiles and ordinary app settings eligible for backup.
 - Parses `DT_NEEDED` and `DT_SONAME` metadata and produces a dependency-first inventory for packaged libraries. Dependencies absent from the APK remain explicitly unresolved; YOLA does not guess that Android provides them.
 - Loads the Rust core in the YOLA process to validate and persist module profiles.
 - Shows an in-app HUD / module preview scene that is separate from Minecraft.
