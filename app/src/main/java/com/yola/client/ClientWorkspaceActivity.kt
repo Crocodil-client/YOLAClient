@@ -318,7 +318,7 @@ private fun ClientWorkspaceScreen(
                             fontSize = 11.sp,
                             lineHeight = 16.sp
                         )
-                        HudEditorCanvas(modules, layoutPreferences, layoutResetToken)
+                        HudEditorCanvas(modules, layoutPreferences, layoutResetToken, crosshairSize)
                         Text("Размер прицела: ${crosshairSize.roundToInt()} dp", color = Color.White, fontSize = 12.sp)
                         Slider(
                             value = crosshairSize,
@@ -396,7 +396,12 @@ private fun InfoCard(title: String, body: String) {
 }
 
 @Composable
-private fun HudEditorCanvas(modules: List<WorkspaceModule>, prefs: SharedPreferences, resetToken: Int) {
+private fun HudEditorCanvas(
+    modules: List<WorkspaceModule>,
+    prefs: SharedPreferences,
+    resetToken: Int,
+    crosshairSize: Float
+) {
     val enabledIds = modules.filter { it.enabled }.map { it.id }.toSet()
     BoxWithConstraints(
         Modifier.fillMaxWidth().height(320.dp)
@@ -418,10 +423,18 @@ private fun HudEditorCanvas(modules: List<WorkspaceModule>, prefs: SharedPrefere
                 drawLine(Color(0xFF334354).copy(alpha = 0.35f), Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
                 y += grid
             }
-            val cx = size.width / 2f
-            val cy = size.height / 2f
-            drawLine(Color.White.copy(alpha = 0.8f), Offset(cx - 9.dp.toPx(), cy), Offset(cx + 9.dp.toPx(), cy), 2.dp.toPx(), cap = StrokeCap.Round)
-            drawLine(Color.White.copy(alpha = 0.8f), Offset(cx, cy - 9.dp.toPx()), Offset(cx, cy + 9.dp.toPx()), 2.dp.toPx(), cap = StrokeCap.Round)
+            if ("crosshair" in enabledIds) {
+                val cx = size.width / 2f
+                val cy = size.height / 2f
+                val arm = crosshairSize.dp.toPx()
+                val gap = arm * 0.24f
+                val paint = Color.White.copy(alpha = 0.9f)
+                val stroke = 2.dp.toPx()
+                drawLine(paint, Offset(cx - arm, cy), Offset(cx - gap, cy), stroke, cap = StrokeCap.Round)
+                drawLine(paint, Offset(cx + gap, cy), Offset(cx + arm, cy), stroke, cap = StrokeCap.Round)
+                drawLine(paint, Offset(cx, cy - arm), Offset(cx, cy - gap), stroke, cap = StrokeCap.Round)
+                drawLine(paint, Offset(cx, cy + gap), Offset(cx, cy + arm), stroke, cap = StrokeCap.Round)
+            }
         }
 
         Text(
