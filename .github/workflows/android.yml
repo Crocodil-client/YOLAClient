@@ -40,12 +40,14 @@ jobs:
         run: sdkmanager "ndk;27.2.12479018"
 
       - name: Build Rust core for Android
+        working-directory: native/yola_core
         run: |
           export ANDROID_NDK_HOME="$ANDROID_SDK_ROOT/ndk/27.2.12479018"
-          cargo ndk -t arm64-v8a -t armeabi-v7a -o app/src/main/jniLibs build --manifest-path native/yola_core/Cargo.toml --release
+          cargo ndk -t arm64-v8a -t armeabi-v7a -o ../../app/src/main/jniLibs build --release
 
       - name: Run Rust core tests
-        run: cargo test --manifest-path native/yola_core/Cargo.toml
+        working-directory: native/yola_core
+        run: cargo test
 
       - name: Build Debug APK
         run: gradle :app:assembleDebug
