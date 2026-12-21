@@ -20,6 +20,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -85,7 +87,10 @@ private fun ClientPreviewScreen(enabled: Set<String>, prefs: SharedPreferences, 
     val context = LocalContext.current
     val refreshHz = remember(context) { screenRefreshRateHz(context) }
 
+    val keyboardFocusRequester = remember { FocusRequester() }
+
     LaunchedEffect(Unit) {
+        keyboardFocusRequester.requestFocus()
         while (true) {
             delay(100)
             val cutoff = SystemClock.elapsedRealtime() - 1000L
@@ -114,7 +119,7 @@ private fun ClientPreviewScreen(enabled: Set<String>, prefs: SharedPreferences, 
         cps = clicks.size
     }
 
-    val keyInput = Modifier.onPreviewKeyEvent { event ->
+    val keyInput = Modifier.focusRequester(keyboardFocusRequester).onPreviewKeyEvent { event ->
         if (event.type != KeyEventType.KeyDown) false else {
             val pressed = when (event.key) {
                 Key.W -> "W"
