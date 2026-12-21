@@ -53,7 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 private const val MINECRAFT_PACKAGE = "com.mojang.minecraftpe"
-private const val LAUNCHER_VERSION = "0.7.1"
+
 private const val MIN_MINECRAFT_RAM_BYTES = 1L * 1024L * 1024L * 1024L
 private const val MIN_MINECRAFT_STORAGE_BYTES = 1L * 1024L * 1024L * 1024L
 private const val MIN_MINECRAFT_GLES_VERSION = 0x00030001
@@ -792,7 +792,7 @@ private fun YolaLauncherApp(
                 }
 
                 Text(
-                    "YOLA LAUNCHER  •  ANDROID  •  v$LAUNCHER_VERSION",
+                    "YOLA LAUNCHER  •  ANDROID  •  v${BuildConfig.VERSION_NAME}",
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 4.dp),
