@@ -9,10 +9,12 @@ The importer:
 - copies the selected file into YOLA's app-private `files/game-apks` directory;
 - limits the copied APK to 2 GiB;
 - parses the Android package metadata and requires package ID `com.mojang.minecraftpe`;
+- resolves the Bedrock build from a complete manifest version when available, otherwise decodes the documented Android versionCode convention (`97 + YY + 0 + MM + BB`) to `1.YY.MM.BB`;
+- keeps incomplete/unknown build identity explicit instead of guessing a rule range;
 - requires `lib/arm64-v8a/libminecraftpe.so` in the APK archive;
 - validates the library's ELF magic, ELF64 class, little-endian encoding and AArch64 machine ID;
 - calculates a separate SHA-256 digest and byte size for `libminecraftpe.so`;
-- calculates and stores SHA-256 digests for both the APK and `libminecraftpe.so`, together with version name, version code, sizes and private file path;
+- calculates and stores SHA-256 digests for both the APK and `libminecraftpe.so`, together with version name, resolved Bedrock build, version code, sizes and private file path;
 - restores the imported APK metadata when YOLA is reopened.
 
 No broad storage permission is requested. The copy operation runs on a background executor so a large APK does not block the launcher UI.
