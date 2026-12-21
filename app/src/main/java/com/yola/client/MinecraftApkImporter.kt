@@ -15,8 +15,10 @@ import java.util.zip.ZipFile
 /**
  * Imports a user-provided Bedrock APK into YOLA's private storage.
  *
- * This only validates and stores the APK. It does not install, launch, patch,
- * or load the game into YOLA. The publisher signature is not verified here.
+ * This validates and stores the APK. When an installed Minecraft package is available,
+ * its Android signing identity is used as a local trust anchor. This does not prove
+ * licensing or compare against an externally pinned Microsoft signing certificate.
+ * The importer does not install, launch, patch, or load the game into YOLA.
  */
 data class ImportedMinecraftApk(
     val versionName: String,
