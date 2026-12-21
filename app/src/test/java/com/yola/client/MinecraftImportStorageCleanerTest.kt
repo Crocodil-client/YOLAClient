@@ -18,7 +18,7 @@ class MinecraftImportStorageCleanerTest {
                 .apply { writeText("active") }
             val oldApk = File(imports, "minecraft-1.26.30.02-fedcba987654.apk")
                 .apply { writeText("old") }
-            val temporaryApk = File(imports, "minecraft-import-123456789012345.apk")
+            val temporaryApk = File(imports, "minecraft-import-random-12345.apk")
                 .apply { writeText("temporary") }
             val unrelatedFile = File(imports, "notes.txt").apply { writeText("keep") }
 
