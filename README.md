@@ -47,3 +47,8 @@ YOLA is not restricted to one Samsung model. The launcher is built with Android 
 - **FPS HUD** — показывает частоту обновления экрана (Гц), не выдавая её за FPS игры.
 
 Это рабочая лаборатория интерфейса, а не внутриигровой клиент. Она не получает позицию, броню, FPS или события ввода из Minecraft и не рисуется поверх Minecraft. Для этих возможностей потребуется подтверждённый игровой интеграционный интерфейс, совместимый с конкретной версией Bedrock.
+
+
+## Build validation
+
+The Android application version is 0.6.0 (versionCode 6). The CI workflow publishes separate debug and unsigned release APK artifacts for this version after the build and Rust test steps pass.
