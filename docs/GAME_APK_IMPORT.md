@@ -7,6 +7,8 @@ YOLA 0.7.0 adds a single-APK import flow for a user-provided Minecraft Bedrock p
 The importer:
 - opens Android's Storage Access Framework document picker;
 - copies the selected file into YOLA's app-private `files/game-apks` directory;
+- extracts every direct `lib/arm64-v8a/*.so` entry into a separate app-private runtime staging folder;
+- validates each extracted library as ELF64 little-endian AArch64, writes per-library SHA-256 values and publishes a manifest atomically only after the full extraction succeeds;
 - limits the copied APK to 2 GiB;
 - parses the Android package metadata and requires package ID `com.mojang.minecraftpe`;
 - resolves the Bedrock build from a complete manifest version when available, otherwise decodes the documented Android versionCode convention (`97 + YY + 0 + MM + BB`) to `1.YY.MM.BB`;
@@ -17,7 +19,7 @@ The importer:
 - requests Android signing metadata for the imported APK;
 - when Minecraft is installed, compares the imported signing certificate lineage to the installed package and rejects a mismatch;
 - records the imported current signer fingerprint and whether it matched the installed package;
-- calculates and stores SHA-256 digests for both the APK and `libminecraftpe.so`, together with version name, resolved Bedrock build, version code, sizes and private file path;
+- calculates and stores SHA-256 digests for the APK and every extracted ARM64 library, together with version name, resolved Bedrock build, version code, library inventory, sizes and private file paths;
 - restores the imported APK metadata when YOLA is reopened.
 
 No broad storage permission is requested. The copy operation runs on a background executor so a large APK does not block the launcher UI.
@@ -28,7 +30,7 @@ This stage accepts a single APK only. Split APK sets, XAPK/APKS containers and O
 
 If Minecraft is not installed, Android provides no local trusted signing identity for comparison in this flow. The APK can be stored and inspected, but its publisher identity remains unverified. The native runtime must refuse to load an unverified imported package.
 
-The importer validates package metadata and the presence of the ARM64 game library. It does not independently establish a Minecraft license or verify a publisher certificate against an externally pinned Microsoft certificate. A local signing-lineage match only proves that the imported package shares the signing identity of the Minecraft package installed on that device. The importer does not install the APK, launch the imported game, or load any native module into Minecraft.
+The importer validates package metadata and the presence of the ARM64 game library. It does not independently establish a Minecraft license or verify a publisher certificate against an externally pinned Microsoft certificate. A local signing-lineage match only proves that the imported package shares the signing identity of the Minecraft package installed on that device. The importer does not install the APK, launch the imported game, create a hosted GameActivity, or load any native module into Minecraft. Extracted `.so` files remain inert files in YOLA's private storage.
 
 The existing "Launch Minecraft" action still opens an already-installed Minecraft app externally through Android. The imported APK is not yet connected to a hosted game Activity or native runtime.
 
