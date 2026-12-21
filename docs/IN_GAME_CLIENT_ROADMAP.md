@@ -67,3 +67,24 @@ Do not label a resource pack, behavior pack, external overlay, or LeviLauncher m
 - [ ] Only then expand the module manager and HUD.
 
 A successful Gradle build proves APK compilation, not game launch or in-game integration. The real-device checks remain mandatory.
+
+
+## Performance and integration foundation (v0.3.0)
+
+### Launcher optimization
+- Removed unused extended Material Icons and lifecycle-runtime dependencies from the launcher module.
+- Added an R8/minified, resource-shrunk release build while retaining the debug build for diagnostics.
+- CI now builds both debug and unsigned release APKs. The unsigned release APK is not install-ready for normal distribution until it is signed with the project's release key.
+- These changes optimize the launcher package/build; they do not change Minecraft rendering, simulation, memory use, or FPS.
+
+### Bedrock integration boundary
+The supported Creator Script API exposes world/player scripting and UI forms such as ActionFormData; it is not a documented API for injecting a persistent third-party native HUD or ClickGUI into the Minecraft Android renderer. An Add-On UI is not equivalent to a native client.
+
+YOLA will not claim native in-game integration until a documented, version-compatible integration point is identified and proven on a physical Android device. Do not use process injection, memory patching, binary modification, or protection bypass as a substitute.
+
+### Next verification gates
+1. Build debug and release variants in CI and compare APK sizes.
+2. Install the debug build on the target Samsung device; verify package detection and Minecraft launch.
+3. Record the exact Minecraft package version/build and Android version/ABI from the test device.
+4. Evaluate official Add-On/Script API capabilities separately from the native-client requirement.
+5. Only implement an in-game feature after its rendering and input path is documented and tested.
