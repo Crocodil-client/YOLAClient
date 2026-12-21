@@ -22,13 +22,21 @@ data class ImportedMinecraftApk(
     val versionCode: Long,
     val sha256: String,
     val sizeBytes: Long,
+    val gameLibrarySha256: String,
+    val gameLibrarySizeBytes: Long,
     val filePath: String
 )
 
 object MinecraftApkImporter {
     private const val PREFS_NAME = "yola_game_import"
     private const val MAX_APK_SIZE_BYTES = 2L * 1024L * 1024L * 1024L
+    private const val MAX_GAME_LIBRARY_BYTES = 1024L * 1024L * 1024L
     private const val REQUIRED_ARM64_LIBRARY = "lib/arm64-v8a/libminecraftpe.so"
+
+    private data class NativeLibraryInfo(
+        val sha256: String,
+        val sizeBytes: Long
+    )
 
     fun restore(context: Context): ImportedMinecraftApk? {
         val preferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -45,11 +53,14 @@ object MinecraftApkImporter {
 
         val versionName = preferences.getString("version_name", null) ?: return null
         val sha256 = preferences.getString("sha256", null) ?: return null
+        val librarySha256 = preferences.getString("game_library_sha256", null) ?: return null
         return ImportedMinecraftApk(
             versionName = versionName,
             versionCode = preferences.getLong("version_code", 0L),
             sha256 = sha256,
             sizeBytes = preferences.getLong("size_bytes", canonicalFile.length()),
+            gameLibrarySha256 = librarySha256,
+            gameLibrarySizeBytes = preferences.getLong("game_library_size_bytes", 0L),
             filePath = canonicalFile.absolutePath
         )
     }
@@ -64,7 +75,7 @@ object MinecraftApkImporter {
 
         val temporaryFile = File.createTempFile("minecraft-import-", ".apk", importDirectory)
         try {
-            val digest = MessageDigest.getInstance("SHA-256")
+            val apkDigest = MessageDigest.getInstance("SHA-256")
             var copiedBytes = 0L
 
             val input = context.contentResolver.openInputStream(source)
@@ -80,7 +91,7 @@ object MinecraftApkImporter {
                         if (copiedBytes > MAX_APK_SIZE_BYTES) {
                             throw IOException("APK превышает допустимый размер 2 ГБ.")
                         }
-                        digest.update(buffer, 0, read)
+                        apkDigest.update(buffer, 0, read)
                         output.write(buffer, 0, read)
                     }
                 }
@@ -99,25 +110,16 @@ object MinecraftApkImporter {
                 )
             }
 
-            ZipFile(temporaryFile).use { apk ->
-                if (apk.getEntry(REQUIRED_ARM64_LIBRARY) == null) {
-                    throw IllegalArgumentException(
-                        "В APK отсутствует библиотека ARM64 libminecraftpe.so."
-                    )
-                }
-            }
-
+            val gameLibrary = inspectArm64GameLibrary(temporaryFile)
             val versionName = packageInfo.versionName?.takeIf { it.isNotBlank() } ?: "unknown"
             val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 packageInfo.longVersionCode
             } else {
                 packageInfo.versionCode.toLong()
             }
-            val sha256 = digest.digest().joinToString("") { byte ->
-                "%02x".format(Locale.ROOT, byte)
-            }
+            val apkSha256 = toHex(apkDigest.digest())
             val safeVersion = versionName.replace(Regex("[^A-Za-z0-9._-]"), "_")
-            val destination = File(importDirectory, "minecraft-$safeVersion-${sha256.take(12)}.apk")
+            val destination = File(importDirectory, "minecraft-$safeVersion-${apkSha256.take(12)}.apk")
 
             if (destination.exists()) {
                 if (destination.length() != copiedBytes) {
@@ -131,8 +133,10 @@ object MinecraftApkImporter {
             val imported = ImportedMinecraftApk(
                 versionName = versionName,
                 versionCode = versionCode,
-                sha256 = sha256,
+                sha256 = apkSha256,
                 sizeBytes = copiedBytes,
+                gameLibrarySha256 = gameLibrary.sha256,
+                gameLibrarySizeBytes = gameLibrary.sizeBytes,
                 filePath = destination.canonicalPath
             )
 
@@ -143,6 +147,8 @@ object MinecraftApkImporter {
                 .putLong("version_code", imported.versionCode)
                 .putString("sha256", imported.sha256)
                 .putLong("size_bytes", imported.sizeBytes)
+                .putString("game_library_sha256", imported.gameLibrarySha256)
+                .putLong("game_library_size_bytes", imported.gameLibrarySizeBytes)
                 .apply()
 
             return imported
@@ -151,6 +157,73 @@ object MinecraftApkImporter {
             throw error
         }
     }
+
+    private fun inspectArm64GameLibrary(apkFile: File): NativeLibraryInfo {
+        ZipFile(apkFile).use { apk ->
+            val entry = apk.getEntry(REQUIRED_ARM64_LIBRARY)
+                ?: throw IllegalArgumentException(
+                    "В APK отсутствует lib/arm64-v8a/libminecraftpe.so."
+                )
+
+            if (entry.size in 1..19 || entry.size > MAX_GAME_LIBRARY_BYTES) {
+                throw IllegalArgumentException("Размер ARM64 libminecraftpe.so выглядит некорректно.")
+            }
+
+            val digest = MessageDigest.getInstance("SHA-256")
+            var totalBytes = 0L
+            apk.getInputStream(entry).buffered().use { input ->
+                val header = ByteArray(20)
+                var headerBytes = 0
+                while (headerBytes < header.size) {
+                    val read = input.read(header, headerBytes, header.size - headerBytes)
+                    if (read < 0) {
+                        throw IllegalArgumentException("libminecraftpe.so обрезан: ELF-заголовок неполный.")
+                    }
+                    headerBytes += read
+                }
+
+                val isElf = header[0] == 0x7f.toByte() &&
+                    header[1] == 'E'.code.toByte() &&
+                    header[2] == 'L'.code.toByte() &&
+                    header[3] == 'F'.code.toByte()
+                val isElf64 = header[4].toInt() == 2
+                val isLittleEndian = header[5].toInt() == 1
+                val machine = (header[18].toInt() and 0xff) or
+                    ((header[19].toInt() and 0xff) shl 8)
+
+                if (!isElf || !isElf64 || !isLittleEndian || machine != 183) {
+                    throw IllegalArgumentException(
+                        "libminecraftpe.so не является ELF64 AArch64 (ARM64)."
+                    )
+                }
+
+                digest.update(header)
+                totalBytes = header.size.toLong()
+                val buffer = ByteArray(1024 * 1024)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    totalBytes += read.toLong()
+                    if (totalBytes > MAX_GAME_LIBRARY_BYTES) {
+                        throw IllegalArgumentException("libminecraftpe.so превышает ограничение 1 ГБ.")
+                    }
+                    digest.update(buffer, 0, read)
+                }
+            }
+
+            if (entry.size >= 0L && totalBytes != entry.size) {
+                throw IllegalArgumentException("Размер libminecraftpe.so не совпадает с ZIP-записью.")
+            }
+
+            return NativeLibraryInfo(
+                sha256 = toHex(digest.digest()),
+                sizeBytes = totalBytes
+            )
+        }
+    }
+
+    private fun toHex(bytes: ByteArray): String =
+        bytes.joinToString("") { byte -> "%02x".format(Locale.ROOT, byte) }
 
     @Suppress("DEPRECATION")
     private fun readPackageInfo(packageManager: PackageManager, apk: File): PackageInfo? {
