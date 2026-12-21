@@ -39,14 +39,6 @@ data class ImportedMinecraftApk(
 object MinecraftApkImporter {
     private const val PREFS_NAME = "yola_game_import"
     private const val MAX_APK_SIZE_BYTES = 2L * 1024L * 1024L * 1024L
-    private const val MAX_GAME_LIBRARY_BYTES = 1024L * 1024L * 1024L
-    private const val REQUIRED_ARM64_LIBRARY = "lib/arm64-v8a/libminecraftpe.so"
-
-    private data class NativeLibraryInfo(
-        val sha256: String,
-        val sizeBytes: Long
-    )
-
     fun restore(context: Context): ImportedMinecraftApk? {
         val preferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val path = preferences.getString("path", null) ?: return null
@@ -171,8 +163,8 @@ object MinecraftApkImporter {
             val destination = File(importDirectory, "minecraft-$safeVersion-${apkSha256.take(12)}.apk")
 
             if (destination.exists()) {
-                if (destination.length() != copiedBytes) {
-                    throw IOException("Файл с таким идентификатором уже существует и имеет другой размер.")
+                if (destination.length() != copiedBytes || sha256File(destination) != apkSha256) {
+                    throw IOException("Файл с таким идентификатором уже существует, но его содержимое не совпадает.")
                 }
                 temporaryFile.delete()
             } else if (!temporaryFile.renameTo(destination)) {
@@ -227,6 +219,19 @@ object MinecraftApkImporter {
 
     private fun toHex(bytes: ByteArray): String =
         bytes.joinToString("") { byte -> "%02x".format(Locale.ROOT, byte) }
+
+    private fun sha256File(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(1024 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return toHex(digest.digest())
+    }
 
     @Suppress("DEPRECATION")
     private fun readPackageInfo(packageManager: PackageManager, apk: File): PackageInfo? {
