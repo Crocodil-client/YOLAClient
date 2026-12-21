@@ -220,16 +220,7 @@ object MinecraftApkImporter {
                     headerBytes += read
                 }
 
-                val isElf = header[0] == 0x7f.toByte() &&
-                    header[1] == 'E'.code.toByte() &&
-                    header[2] == 'L'.code.toByte() &&
-                    header[3] == 'F'.code.toByte()
-                val isElf64 = header[4].toInt() == 2
-                val isLittleEndian = header[5].toInt() == 1
-                val machine = (header[18].toInt() and 0xff) or
-                    ((header[19].toInt() and 0xff) shl 8)
-
-                if (!isElf || !isElf64 || !isLittleEndian || machine != 183) {
+                if (!Arm64ElfHeaderValidator.isElf64Aarch64(header)) {
                     throw IllegalArgumentException(
                         "libminecraftpe.so не является ELF64 AArch64 (ARM64)."
                     )
