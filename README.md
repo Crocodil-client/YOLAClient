@@ -1,54 +1,76 @@
 # YOLA Launcher
 
-Standalone Android launcher for Minecraft Bedrock. Application ID: `com.yola.client`. The launcher minimum Android version is Android 9 (API 28). It also displays advisory checks for more than 1 GB of RAM, at least 1 GB of available internal storage, and OpenGL ES 3.1 or higher.
+YOLA is a standalone Android launcher project for Minecraft Bedrock. Its longer-term goal is a native in-game client with a ClickGUI, HUD and game modules. **The current build is not yet an in-game client.**
 
-## What this build does
+## Current version
 
-- Runs as its own Android application: **YOLA Launcher**.
-- Checks for the standard Minecraft Bedrock Android package `com.mojang.minecraftpe`.
-- Displays the installed package version when Android exposes it.
-- Starts Minecraft through Android's public `PackageManager.getLaunchIntentForPackage()` API.
-- Opens the Google Play listing when Minecraft is not installed.
-- Does not request the overlay permission, run an overlay service, or display floating controls.
-- Does not require importing a `.mcpack` or `.levipack`.
+- App version: **0.7.1** (versionCode 8)
+- Android application ID: `com.yola.client`
+- Minimum Android version: Android 9 (API 28)
+- Compile / target SDK: 35
+- Languages: Kotlin for the Android app; Rust for the native profile-validation core
+- Rust Android ABIs built by CI: `arm64-v8a`, `armeabi-v7a`
 
-The launcher targets Minecraft Bedrock Android **1.26.40** as the first compatibility target. The version displayed by Android is informational; this build does not patch, downgrade, or enforce the Minecraft version.
+The launcher version shown in the UI is read from the generated Android `BuildConfig.VERSION_NAME`, so it stays in sync with the Gradle app version.
 
-## Important: launcher vs. in-game client
+## Implemented
 
-This APK is now a launcher shell, **not yet a native in-game client**. It starts the installed Minecraft app. It does not currently add an in-game ClickGUI, HUD, client modules, or access to Minecraft world/player data.
+- Runs as a separate Android launcher application.
+- Detects the installed Bedrock package `com.mojang.minecraftpe` and can start that installed app through Android's public launch-intent API.
+- Imports one user-selected Minecraft APK into YOLA's private storage; the flow uses Android's document picker and does not ask for broad storage access.
+- Checks the APK package ID and reads its Android signing identity. When Minecraft is installed, the imported APK must match the installed package's signing identity / verified signing lineage.
+- Extracts `lib/arm64-v8a/*.so` entries, checks ELF64 little-endian AArch64 headers, writes SHA-256 hashes and a manifest, and rechecks staged-library integrity on restore.
+- Parses `DT_NEEDED` and `DT_SONAME` metadata and produces a dependency-first inventory for packaged libraries. Dependencies absent from the APK remain explicitly unresolved; YOLA does not guess that Android provides them.
+- Loads the Rust core in the YOLA process to validate and persist module profiles.
+- Shows an in-app HUD / module preview scene that is separate from Minecraft.
+- Displays advisory device diagnostics: Android API level, supported ABIs, system-reported OpenGL ES version, physical RAM and free private storage.
 
-Android isolates applications in separate processes and UIDs. A normal launcher APK cannot load its own native library into the private process of the separately installed Minecraft app. The launcher therefore does not attempt injection, memory patching, or modification of Minecraft files.
+Details of the APK import pipeline and its limitations are in [docs/GAME_APK_IMPORT.md](docs/GAME_APK_IMPORT.md).
 
-A future in-game client requires a separately verified integration surface that is compatible with the exact Minecraft build and can be tested on a real device. A successful APK build alone is not evidence of in-game integration.
+## Not implemented yet
 
-## Build
+The following are **not** available in this build:
 
-GitHub Actions builds a debug APK on pushes to `main` and `feature/standalone-launcher`, pull requests targeting `main`, and manual workflow dispatch. The artifact is named `YOLA-Launcher-Android-0.2.0`.
+- Hosting or launching the imported APK as a game inside YOLA.
+- A native Minecraft Bedrock runtime or a verified GameActivity / native preloader integration.
+- Loading the imported native libraries into Minecraft.
+- In-game ClickGUI, HUD rendering, player/world data access, or modules that affect the Minecraft game.
+- Split APK sets, XAPK/APKS containers, OBB files, or installation of imported APKs.
 
-The artifact contains the debug APK. It is not a Minecraft add-on or a LeviLauncher mod.
+The **Launch Minecraft** action starts the already-installed Minecraft app as a separate Android application. Importing an APK only stores and inspects it; it does not install or launch that imported copy.
 
+Android isolates applications in separate processes and UIDs. A normal launcher APK cannot use public Android APIs to load its own native library into the private process of another installed app. YOLA therefore does not perform process injection, memory patching, or modification of Minecraft files.
 
-## Samsung device compatibility
+## Compatibility and trust
 
-YOLA is not restricted to one Samsung model. The launcher is built with Android 9 (API 28) as its minimum OS level and performs advisory checks for device RAM and reported OpenGL ES capability. These checks are not a certification that Minecraft will run: actual compatibility depends on the device firmware, GPU driver, available memory, Minecraft's own requirements, and the exact game build. Devices that cannot install or run the official Minecraft version are outside the supported game-compatibility range.
+Minecraft Bedrock Android **1.26.40** is an intended compatibility target, not a verified support claim. Samsung device support is also unverified. No physical-device test results are currently claimed.
 
+The RAM, OpenGL ES and storage thresholds shown by YOLA are preliminary YOLA preflight heuristics, not official Minecraft requirements or certification.
 
-## YOLA Client Lab (0.6.0)
+A signing-identity match against the locally installed Minecraft package is a local comparison only. It does not independently prove licensing or verify the APK against an externally pinned Microsoft certificate. When Minecraft is not installed, the publisher identity cannot be confirmed by that local comparison. An unverified APK must not be treated as trusted runtime input.
 
-Переключатели модулей управляют интерактивной тестовой сценой в самом YOLA:
+## Build and CI
 
-- **Crosshair** — прицел с изменяемым размером и цветом.
-- **CPS Counter** — подсчёт нажатий тестовой кнопки за скользящую секунду.
-- **Keystrokes** — отображение нажатий WASD; экранные кнопки и физическая клавиатура.
-- **Coordinates** — демонстрационные XYZ-координаты, изменяемые кнопками WASD и Y+/Y-.
-- **Armor Status** — демонстрационный индикатор брони с ручной настройкой значения.
-- **Performance Profile** — меняет плотность графики только в предпросмотре YOLA.
-- **FPS HUD** — показывает частоту обновления экрана (Гц), не выдавая её за FPS игры.
+GitHub Actions builds the Rust core for Android, runs Rust tests, runs Android unit tests, and creates debug and unsigned release APKs.
 
-Это рабочая лаборатория интерфейса, а не внутриигровой клиент. Она не получает позицию, броню, FPS или события ввода из Minecraft и не рисуется поверх Minecraft. Для этих возможностей потребуется подтверждённый игровой интеграционный интерфейс, совместимый с конкретной версией Bedrock.
+- [Repository](https://github.com/Crocodil-client/YOLAClient)
+- [Android + Rust CI workflow](https://github.com/Crocodil-client/YOLAClient/actions/workflows/android.yml)
+- [APK import implementation notes](docs/GAME_APK_IMPORT.md)
 
+CI artifacts contain:
+- `YOLA-Launcher-Android-<version>-debug.apk`
+- `YOLA-Launcher-Android-<version>-release-unsigned.apk`
 
-## Build validation
+The release APK is unsigned by this workflow and is not ready for normal distribution without a separate signing step.
 
-The Android application version is 0.6.0 (versionCode 6). The CI workflow publishes separate debug and unsigned release APK artifacts for this version after the build and Rust test steps pass.
+Local test commands, from the repository root:
+
+```sh
+cd native/yola_core
+cargo test
+
+cd ../..
+gradle :app:testDebugUnitTest
+```
+
+A successful build or unit-test run is not evidence that Bedrock starts inside YOLA or that the client works on a particular phone.
