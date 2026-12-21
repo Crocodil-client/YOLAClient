@@ -1,8 +1,0 @@
-{
-  "type": "preload-native",
-  "name": "YOLA Client",
-  "author": "Crocodil-client",
-  "version": "0.1.0",
-  "entry": "libyola_client.so",
-  "minecraft_versions": ["1.26.*"]
-}
