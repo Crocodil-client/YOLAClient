@@ -4,7 +4,7 @@ YOLA is a standalone Android launcher project for Minecraft Bedrock. Its longer-
 
 ## Current version
 
-- App version: **0.7.7** (versionCode 14)
+- App version: **0.7.8** (versionCode 15)
 - Android application ID: `com.yola.client`
 - Minimum Android version: Android 9 (API 28)
 - Compile / target SDK: 35
@@ -56,7 +56,7 @@ A signing-identity match against the locally installed Minecraft package is a lo
 
 ## Build and CI
 
-GitHub Actions builds the Rust core for Android, runs Rust tests, runs Android unit tests, and creates debug and unsigned release APKs.
+GitHub Actions builds the Rust core for Android, runs Rust tests, runs Android unit tests, builds debug and unsigned release APKs, and checks that both APK manifests contain the expected YOLA package ID, version name and version code before publishing artifacts.
 
 The workflow pins Gradle 8.14.8 and uses the Gradle Actions cache, rather than relying on the runner's preinstalled Gradle version.
 
