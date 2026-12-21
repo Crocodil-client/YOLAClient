@@ -20,6 +20,7 @@ import java.util.zip.ZipFile
 data class ImportedMinecraftApk(
     val versionName: String,
     val versionCode: Long,
+    val buildVersion: String?,
     val sha256: String,
     val sizeBytes: Long,
     val gameLibrarySha256: String,
@@ -54,9 +55,12 @@ object MinecraftApkImporter {
         val versionName = preferences.getString("version_name", null) ?: return null
         val sha256 = preferences.getString("sha256", null) ?: return null
         val librarySha256 = preferences.getString("game_library_sha256", null) ?: return null
+        val versionCode = preferences.getLong("version_code", 0L)
         return ImportedMinecraftApk(
             versionName = versionName,
-            versionCode = preferences.getLong("version_code", 0L),
+            versionCode = versionCode,
+            buildVersion = preferences.getString("build_version", null)
+                ?: MinecraftBuildVersionResolver.resolve(versionName, versionCode),
             sha256 = sha256,
             sizeBytes = preferences.getLong("size_bytes", canonicalFile.length()),
             gameLibrarySha256 = librarySha256,
@@ -117,6 +121,7 @@ object MinecraftApkImporter {
             } else {
                 packageInfo.versionCode.toLong()
             }
+            val buildVersion = MinecraftBuildVersionResolver.resolve(versionName, versionCode)
             val apkSha256 = toHex(apkDigest.digest())
             val safeVersion = versionName.replace(Regex("[^A-Za-z0-9._-]"), "_")
             val destination = File(importDirectory, "minecraft-$safeVersion-${apkSha256.take(12)}.apk")
@@ -133,6 +138,7 @@ object MinecraftApkImporter {
             val imported = ImportedMinecraftApk(
                 versionName = versionName,
                 versionCode = versionCode,
+                buildVersion = buildVersion,
                 sha256 = apkSha256,
                 sizeBytes = copiedBytes,
                 gameLibrarySha256 = gameLibrary.sha256,
@@ -145,6 +151,7 @@ object MinecraftApkImporter {
                 .putString("path", imported.filePath)
                 .putString("version_name", imported.versionName)
                 .putLong("version_code", imported.versionCode)
+                .putString("build_version", imported.buildVersion)
                 .putString("sha256", imported.sha256)
                 .putLong("size_bytes", imported.sizeBytes)
                 .putString("game_library_sha256", imported.gameLibrarySha256)
@@ -235,5 +242,32 @@ object MinecraftApkImporter {
         } else {
             packageManager.getPackageArchiveInfo(apk.absolutePath, 0)
         }
+    }
+}
+
+/**
+ * Resolves Bedrock build labels without guessing from UUIDs or file names.
+ *
+ * Bedrock Android versionCode convention observed by CaramelClient:
+ * 97 + YY + 0 + MM + BB -> 1.YY.MM.BB.
+ */
+internal object MinecraftBuildVersionResolver {
+    private val dottedVersion = Regex("^(?:1\\.)?\\d{2}\\.\\d{1,3}(?:\\.\\d{1,3})?$")
+    private val versionCodePattern = Regex("^97(\\d{2})0(\\d{2})(\\d{2})$")
+
+    fun resolve(manifestVersion: String?, versionCode: Long): String? {
+        val manifest = manifestVersion
+            ?.trim()
+            ?.substringBefore('-')
+            ?.substringBefore('_')
+        if (manifest != null && dottedVersion.matches(manifest)) {
+            return if (manifest.startsWith("1.")) manifest else "1.$manifest"
+        }
+
+        val match = versionCodePattern.matchEntire(versionCode.toString()) ?: return null
+        val year = match.groupValues[1]
+        val month = match.groupValues[2]
+        val build = match.groupValues[3]
+        return "1.$year.$month.$build"
     }
 }
