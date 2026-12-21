@@ -40,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -143,6 +144,7 @@ private fun ClientWorkspaceScreen(
     var selectedCategory by remember { mutableStateOf("Все") }
     var search by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
+    var layoutResetToken by remember { mutableIntStateOf(0) }
     var crosshairSize by remember {
         mutableFloatStateOf(layoutPreferences.getFloat("crosshair_size", 18f).coerceIn(8f, 36f))
     }
@@ -316,7 +318,7 @@ private fun ClientWorkspaceScreen(
                             fontSize = 11.sp,
                             lineHeight = 16.sp
                         )
-                        HudEditorCanvas(modules, layoutPreferences)
+                        HudEditorCanvas(modules, layoutPreferences, layoutResetToken)
                         Text("Размер прицела: ${crosshairSize.roundToInt()} dp", color = Color.White, fontSize = 12.sp)
                         Slider(
                             value = crosshairSize,
@@ -331,6 +333,7 @@ private fun ClientWorkspaceScreen(
                                 onClick = {
                                     layoutPreferences.edit().clear().apply()
                                     crosshairSize = 18f
+                                    layoutResetToken += 1
                                     message = "Раскладка HUD сброшена."
                                 },
                                 modifier = Modifier.weight(1f)
@@ -393,7 +396,7 @@ private fun InfoCard(title: String, body: String) {
 }
 
 @Composable
-private fun HudEditorCanvas(modules: List<WorkspaceModule>, prefs: SharedPreferences) {
+private fun HudEditorCanvas(modules: List<WorkspaceModule>, prefs: SharedPreferences, resetToken: Int) {
     val enabledIds = modules.filter { it.enabled }.map { it.id }.toSet()
     BoxWithConstraints(
         Modifier.fillMaxWidth().height(320.dp)
@@ -430,19 +433,19 @@ private fun HudEditorCanvas(modules: List<WorkspaceModule>, prefs: SharedPrefere
         )
 
         if ("fps_hud" in enabledIds) {
-            DraggableHudChip("FPS • НЕТ ДАННЫХ", "fps", 0.03f, 0.05f, widthPx, heightPx, prefs)
+            DraggableHudChip("FPS • НЕТ ДАННЫХ", "fps", 0.03f, 0.05f, widthPx, heightPx, prefs, resetToken)
         }
         if ("coordinates" in enabledIds) {
-            DraggableHudChip("XYZ • DEMO", "coordinates", 0.03f, 0.78f, widthPx, heightPx, prefs)
+            DraggableHudChip("XYZ • DEMO", "coordinates", 0.03f, 0.78f, widthPx, heightPx, prefs, resetToken)
         }
         if ("cps_counter" in enabledIds) {
-            DraggableHudChip("CPS • DEMO", "cps", 0.70f, 0.78f, widthPx, heightPx, prefs)
+            DraggableHudChip("CPS • DEMO", "cps", 0.70f, 0.78f, widthPx, heightPx, prefs, resetToken)
         }
         if ("keystrokes" in enabledIds) {
-            DraggableHudChip("WASD • DEMO", "keys", 0.68f, 0.05f, widthPx, heightPx, prefs)
+            DraggableHudChip("WASD • DEMO", "keys", 0.68f, 0.05f, widthPx, heightPx, prefs, resetToken)
         }
         if ("armor_status" in enabledIds) {
-            DraggableHudChip("ARMOR • DEMO", "armor", 0.35f, 0.88f, widthPx, heightPx, prefs)
+            DraggableHudChip("ARMOR • DEMO", "armor", 0.35f, 0.88f, widthPx, heightPx, prefs, resetToken)
         }
         if (enabledIds.isEmpty()) {
             Text(
@@ -464,10 +467,11 @@ private fun DraggableHudChip(
     defaultY: Float,
     containerWidthPx: Float,
     containerHeightPx: Float,
-    prefs: SharedPreferences
+    prefs: SharedPreferences,
+    resetToken: Int
 ) {
-    var x by remember(id) { mutableFloatStateOf(prefs.getFloat("hud_${id}_x", defaultX).coerceIn(0f, 0.78f)) }
-    var y by remember(id) { mutableFloatStateOf(prefs.getFloat("hud_${id}_y", defaultY).coerceIn(0f, 0.86f)) }
+    var x by remember(id, resetToken) { mutableFloatStateOf(prefs.getFloat("hud_${id}_x", defaultX).coerceIn(0f, 0.78f)) }
+    var y by remember(id, resetToken) { mutableFloatStateOf(prefs.getFloat("hud_${id}_y", defaultY).coerceIn(0f, 0.86f)) }
     val latestX by rememberUpdatedState(x)
     val latestY by rememberUpdatedState(y)
 
