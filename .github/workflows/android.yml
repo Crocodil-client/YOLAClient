@@ -93,7 +93,7 @@ jobs:
             BADGING="$("$AAPT" dump badging "$APK")"
             PACKAGE_ID="$(printf '%s\n' "$BADGING" | grep -oE "package: name='[^']+'" | cut -d "'" -f2)"
             VERSION_CODE="$(printf '%s\n' "$BADGING" | grep -oE "versionCode='[^']+'" | cut -d "'" -f2)"
-            VERSION_NAME="$(printf '%s\n' "$BADGING" | grep -oE "versionName='[^']+' " | cut -d "'" -f2)"
+            VERSION_NAME="$(printf '%s\n' "$BADGING" | grep -oE "versionName='[^']+'" | cut -d "'" -f2)"
             test "$PACKAGE_ID" = "com.yola.client"
             test "$VERSION_NAME" = "$YOLA_VERSION_NAME"
             test "$VERSION_CODE" = "$YOLA_VERSION_CODE"
