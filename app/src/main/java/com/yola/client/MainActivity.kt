@@ -520,6 +520,17 @@ private fun YolaLauncherApp(
                                     lineHeight = 16.sp
                                 )
                                 Text(
+                                    "План packaged .so: ${importedGame.nativeLoadOrder.take(5).joinToString(" → ")}${if (importedGame.nativeLoadOrder.size > 5) " → …" else ""}",
+                                    color = Muted,
+                                    fontSize = 11.sp,
+                                    lineHeight = 16.sp
+                                )
+                                Text(
+                                    "Внешние зависимости Android: ${importedGame.nonPackagedDependencies.size}",
+                                    color = Muted,
+                                    fontSize = 11.sp
+                                )
+                                Text(
                                     "Подпись: ${importedGame.signerSha256?.take(16) ?: "не получена"}…",
                                     color = Muted,
                                     fontSize = 11.sp
