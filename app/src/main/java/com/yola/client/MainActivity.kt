@@ -504,6 +504,11 @@ private fun YolaLauncherApp(
                                     fontSize = 11.sp
                                 )
                                 Text(
+                                    "Извлечено ARM64-библиотек: ${importedGame.nativeLibraryCount} • ${importedGame.nativeLibraryBytes / (1024L * 1024L)} МБ",
+                                    color = Muted,
+                                    fontSize = 11.sp
+                                )
+                                Text(
                                     "Подпись: ${importedGame.signerSha256?.take(16) ?: "не получена"}…",
                                     color = Muted,
                                     fontSize = 11.sp
@@ -519,7 +524,7 @@ private fun YolaLauncherApp(
                                     lineHeight = 16.sp
                                 )
                                 Text(
-                                    "APK сохранён в приватном хранилище. Даже при совпадении сертификата запуск импортированной копии через YOLA ещё не подключён.",
+                                    "APK и ARM64 .so сохранены в приватном хранилище. Библиотеки пока не загружаются: игровой Activity/runtime ещё не подключён.",
                                     color = Muted,
                                     fontSize = 11.sp,
                                     lineHeight = 16.sp
