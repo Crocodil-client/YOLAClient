@@ -10,6 +10,8 @@ YOLA 0.7.2 estimates the uncompressed size of ARM64 native libraries from the AP
 
 YOLA 0.7.3 also checks available private-storage space during the APK copy itself and stops before writing a chunk that would consume the 64 MiB reserve.
 
+YOLA 0.7.4 repeats the free-space check before each extracted native-library write chunk. If other app or system activity consumes storage after the initial size estimate, extraction stops before consuming the 64 MiB reserve and the temporary staging directory is removed.
+
 The importer:
 - opens Android's Storage Access Framework document picker;
 - copies the selected file into YOLA's app-private `files/game-apks` directory;
