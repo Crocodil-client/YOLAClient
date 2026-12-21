@@ -27,8 +27,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION_NAME="$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' app/build.gradle.kts | head -n1)"
-          VERSION_CODE="$(sed -nE 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*([0-9]+).*/\1/p' app/build.gradle.kts | head -n1)"
+          VERSION_NAME="$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\\1/p' app/build.gradle.kts | head -n1)"
+          VERSION_CODE="$(sed -nE 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*([0-9]+).*/\\1/p' app/build.gradle.kts | head -n1)"
           test -n "$VERSION_NAME"
           test -n "$VERSION_CODE"
           echo "YOLA_VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
@@ -91,9 +91,9 @@ jobs:
           for APK in app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/release/app-release-unsigned.apk; do
             test -s "$APK"
             BADGING="$("$AAPT" dump badging "$APK")"
-            PACKAGE_ID="$(printf '%s\n' "$BADGING" | sed -nE "s/^package: name='([^']+)'.*/\\1/p")"
-            VERSION_CODE="$(printf '%s\n' "$BADGING" | sed -nE "s/^package:.* versionCode='([^']+)'.*/\\1/p")"
-            VERSION_NAME="$(printf '%s\n' "$BADGING" | sed -nE "s/^package:.* versionName='([^']+)'.*/\\1/p")"
+            PACKAGE_ID="$(printf '%s\\n' "$BADGING" | sed -nE "s/^package: name='([^']+)'.*/\\\\1/p")"
+            VERSION_CODE="$(printf '%s\\n' "$BADGING" | sed -nE "s/^package:.* versionCode='([^']+)'.*/\\\\1/p")"
+            VERSION_NAME="$(printf '%s\\n' "$BADGING" | sed -nE "s/^package:.* versionName='([^']+)'.*/\\\\1/p")"
             test "$PACKAGE_ID" = "com.yola.client"
             test "$VERSION_NAME" = "$YOLA_VERSION_NAME"
             test "$VERSION_CODE" = "$YOLA_VERSION_CODE"
@@ -108,6 +108,54 @@ jobs:
           test -s "dist/YOLA-Launcher-Android-${YOLA_VERSION_NAME}-debug.apk"
           test -s "dist/YOLA-Launcher-Android-${YOLA_VERSION_NAME}-release-unsigned.apk"
           sha256sum dist/*.apk
+
+      - name: Validate release signing configuration
+        shell: bash
+        env:
+          YOLA_RELEASE_KEYSTORE_BASE64: ${{ secrets.YOLA_RELEASE_KEYSTORE_BASE64 }}
+          YOLA_RELEASE_KEY_ALIAS: ${{ secrets.YOLA_RELEASE_KEY_ALIAS }}
+          YOLA_RELEASE_STORE_PASSWORD: ${{ secrets.YOLA_RELEASE_STORE_PASSWORD }}
+          YOLA_RELEASE_KEY_PASSWORD: ${{ secrets.YOLA_RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          configured=0
+          for name in YOLA_RELEASE_KEYSTORE_BASE64 YOLA_RELEASE_KEY_ALIAS YOLA_RELEASE_STORE_PASSWORD YOLA_RELEASE_KEY_PASSWORD; do
+            if [[ -n "${!name}" ]]; then
+              configured=$((configured + 1))
+            fi
+          done
+          if [[ "$configured" -ne 0 && "$configured" -ne 4 ]]; then
+            echo "::error::Configure all four YOLA release-signing secrets, or leave all four empty."
+            exit 1
+          fi
+          if [[ "$configured" -eq 0 ]]; then
+            echo "No release signing secrets configured; only the unsigned release APK will be published."
+          else
+            echo "Complete release signing configuration detected."
+          fi
+
+      - name: Sign release APK when signing secrets are configured
+        if: ${{ secrets.YOLA_RELEASE_KEYSTORE_BASE64 != '' && secrets.YOLA_RELEASE_KEY_ALIAS != '' && secrets.YOLA_RELEASE_STORE_PASSWORD != '' && secrets.YOLA_RELEASE_KEY_PASSWORD != '' }}
+        shell: bash
+        env:
+          YOLA_RELEASE_KEYSTORE_BASE64: ${{ secrets.YOLA_RELEASE_KEYSTORE_BASE64 }}
+          YOLA_RELEASE_KEY_ALIAS: ${{ secrets.YOLA_RELEASE_KEY_ALIAS }}
+          YOLA_RELEASE_STORE_PASSWORD: ${{ secrets.YOLA_RELEASE_STORE_PASSWORD }}
+          YOLA_RELEASE_KEY_PASSWORD: ${{ secrets.YOLA_RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          KEYSTORE="$RUNNER_TEMP/yola-release.jks"
+          trap 'rm -f "$KEYSTORE"' EXIT
+          printf '%s' "$YOLA_RELEASE_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          test -s "$KEYSTORE"
+          APKSIGNER="$(find "$ANDROID_SDK_ROOT/build-tools" -maxdepth 2 -type f -name apksigner | sort -V | tail -n1)"
+          test -x "$APKSIGNER"
+          UNSIGNED_APK="dist/YOLA-Launcher-Android-${YOLA_VERSION_NAME}-release-unsigned.apk"
+          SIGNED_APK="dist/YOLA-Launcher-Android-${YOLA_VERSION_NAME}-release.apk"
+          "$APKSIGNER" sign --ks "$KEYSTORE" --ks-key-alias "$YOLA_RELEASE_KEY_ALIAS" --ks-pass env:YOLA_RELEASE_STORE_PASSWORD --key-pass env:YOLA_RELEASE_KEY_PASSWORD --out "$SIGNED_APK" "$UNSIGNED_APK"
+          "$APKSIGNER" verify --verbose --print-certs "$SIGNED_APK"
+          test -s "$SIGNED_APK"
+          sha256sum "$SIGNED_APK"
 
       - name: Upload APKs
         uses: actions/upload-artifact@v4
