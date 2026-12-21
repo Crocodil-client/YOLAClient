@@ -27,6 +27,8 @@ data class ImportedMinecraftApk(
     val sizeBytes: Long,
     val gameLibrarySha256: String,
     val gameLibrarySizeBytes: Long,
+    val gameLibrarySoname: String?,
+    val gameLibraryNeededLibraries: List<String>,
     val nativeLibraryDirectory: String,
     val nativeLibraryCount: Int,
     val nativeLibraryBytes: Long,
@@ -75,6 +77,11 @@ object MinecraftApkImporter {
             sizeBytes = preferences.getLong("size_bytes", canonicalFile.length()),
             gameLibrarySha256 = nativeSnapshot.gameLibrary.sha256,
             gameLibrarySizeBytes = nativeSnapshot.gameLibrary.sizeBytes,
+            gameLibrarySoname = preferences.getString("game_library_soname", null),
+            gameLibraryNeededLibraries = preferences.getString("game_library_needed", null)
+                ?.split("\\n")
+                ?.filter { it.isNotBlank() }
+                ?: emptyList(),
             nativeLibraryDirectory = nativeSnapshot.directory.absolutePath,
             nativeLibraryCount = nativeSnapshot.libraries.size,
             nativeLibraryBytes = nativeSnapshot.totalBytes,
@@ -162,6 +169,9 @@ object MinecraftApkImporter {
                 buildVersion
             )
             val gameLibrary = nativeSnapshot.gameLibrary
+            val dynamicDependencies = ElfDynamicDependencyParser.parse(
+                File(nativeSnapshot.directory, gameLibrary.fileName)
+            )
             val safeVersion = versionName.replace(Regex("[^A-Za-z0-9._-]"), "_")
             val destination = File(importDirectory, "minecraft-$safeVersion-${apkSha256.take(12)}.apk")
 
@@ -182,6 +192,8 @@ object MinecraftApkImporter {
                 sizeBytes = copiedBytes,
                 gameLibrarySha256 = gameLibrary.sha256,
                 gameLibrarySizeBytes = gameLibrary.sizeBytes,
+                gameLibrarySoname = dynamicDependencies.soname,
+                gameLibraryNeededLibraries = dynamicDependencies.neededLibraries,
                 nativeLibraryDirectory = nativeSnapshot.directory.absolutePath,
                 nativeLibraryCount = nativeSnapshot.libraries.size,
                 nativeLibraryBytes = nativeSnapshot.totalBytes,
@@ -203,6 +215,8 @@ object MinecraftApkImporter {
                 .putLong("size_bytes", imported.sizeBytes)
                 .putString("game_library_sha256", imported.gameLibrarySha256)
                 .putLong("game_library_size_bytes", imported.gameLibrarySizeBytes)
+                .putString("game_library_soname", imported.gameLibrarySoname)
+                .putString("game_library_needed", imported.gameLibraryNeededLibraries.joinToString("\\n"))
                 .putString("native_library_directory", imported.nativeLibraryDirectory)
                 .putInt("native_library_count", imported.nativeLibraryCount)
                 .putLong("native_library_bytes", imported.nativeLibraryBytes)
