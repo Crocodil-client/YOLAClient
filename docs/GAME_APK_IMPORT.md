@@ -8,6 +8,8 @@ YOLA 0.7.1 adds a device preflight panel showing the Android API level, supporte
 
 YOLA 0.7.2 estimates the uncompressed size of ARM64 native libraries from the APK ZIP directory before extraction. It checks available private-storage space and keeps a 64 MiB reserve; extraction is still guarded by streaming size limits and cleanup if a write fails.
 
+YOLA 0.7.3 also checks available private-storage space during the APK copy itself and stops before writing a chunk that would consume the 64 MiB reserve.
+
 The importer:
 - opens Android's Storage Access Framework document picker;
 - copies the selected file into YOLA's app-private `files/game-apks` directory;
