@@ -25,9 +25,6 @@ internal object ElfDynamicDependencyParser {
     private const val MAX_DYNAMIC_SEGMENT_BYTES = 1024L * 1024L
     private const val MAX_STRING_TABLE_BYTES = 16L * 1024L * 1024L
     private const val MAX_DEPENDENCY_NAME_BYTES = 256
-    private const val ELF_CLASS_64 = 2
-    private const val ELF_DATA_LITTLE_ENDIAN = 1
-    private const val EM_AARCH64 = 183
 
     private const val PT_LOAD = 1L
     private const val PT_DYNAMIC = 2L
