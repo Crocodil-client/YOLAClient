@@ -17,43 +17,43 @@ const MODULE_CATALOG_JSON: &str = r#"{
       "id": "fps_hud",
       "title": "FPS HUD",
       "category": "HUD",
-      "description": "Счётчик кадров в игровом интерфейсе. Интеграция с рендером Minecraft ещё не подключена."
+      "description": "Показывает частоту обновления экрана в тестовой сцене YOLA; FPS Minecraft недоступен без игрового моста."
     },
     {
       "id": "coordinates",
       "title": "Coordinates",
       "category": "HUD",
-      "description": "Отображение координат игрока. Чтение игровых данных ещё не подключено."
+      "description": "Демонстрационные координаты тестовой сцены YOLA с управлением WASD и кнопками."
     },
     {
       "id": "keystrokes",
       "title": "Keystrokes",
       "category": "HUD",
-      "description": "Индикатор управления. Получение игрового ввода ещё не подключено."
+      "description": "Индикатор нажатий WASD в тестовой сцене YOLA; экранные кнопки и физическая клавиатура."
     },
     {
       "id": "crosshair",
       "title": "Crosshair",
       "category": "Visual",
-      "description": "Настраиваемый прицел. Рендеринг поверх игрового кадра ещё не подключён."
+      "description": "Настраиваемый прицел в окне предпросмотра YOLA."
     },
     {
       "id": "cps_counter",
       "title": "CPS Counter",
       "category": "HUD",
-      "description": "Счётчик кликов. Обработка игрового ввода ещё не подключена."
+      "description": "Считает нажатия тестовой кнопки за последнюю секунду в YOLA."
     },
     {
       "id": "armor_status",
       "title": "Armor Status",
       "category": "HUD",
-      "description": "Индикатор брони. Доступ к данным инвентаря ещё не подключён."
+      "description": "Демонстрационный индикатор брони с ручной настройкой значения в YOLA."
     },
     {
       "id": "performance_profile",
       "title": "Performance Profile",
       "category": "Performance",
-      "description": "Хранение предпочтений производительности. Влияние на движок Minecraft ещё не реализовано."
+      "description": "Меняет плотность графики тестовой сцены YOLA; не меняет настройки Minecraft."
     }
   ]
 }"#;
