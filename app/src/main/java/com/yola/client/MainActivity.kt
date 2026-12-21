@@ -504,7 +504,22 @@ private fun YolaLauncherApp(
                                     fontSize = 11.sp
                                 )
                                 Text(
-                                    "APK сохранён в приватном хранилище. Подпись издателя пока не проверена; запуск этого APK через YOLA ещё не подключён.",
+                                    "Подпись: ${importedGame.signerSha256?.take(16) ?: "не получена"}…",
+                                    color = Muted,
+                                    fontSize = 11.sp
+                                )
+                                Text(
+                                    if (importedGame.signatureVerifiedAgainstInstalledGame) {
+                                        "Подпись совпадает с установленным Minecraft."
+                                    } else {
+                                        "Подпись не подтверждена установленной игрой. Загрузка нативного runtime должна оставаться заблокированной."
+                                    },
+                                    color = if (importedGame.signatureVerifiedAgainstInstalledGame) Success else Color(0xFFFFC2CE),
+                                    fontSize = 11.sp,
+                                    lineHeight = 16.sp
+                                )
+                                Text(
+                                    "APK сохранён в приватном хранилище. Даже при совпадении сертификата запуск импортированной копии через YOLA ещё не подключён.",
                                     color = Muted,
                                     fontSize = 11.sp,
                                     lineHeight = 16.sp
