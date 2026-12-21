@@ -551,7 +551,7 @@ private fun YolaLauncherApp(
                                     lineHeight = 16.sp
                                 )
                                 Text(
-                                    "Внешние зависимости Android: ${importedGame.nonPackagedDependencies.size}",
+                                    "Не найдены в APK (проверить на устройстве): ${importedGame.nonPackagedDependencies.size}",
                                     color = Muted,
                                     fontSize = 11.sp
                                 )
