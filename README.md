@@ -53,6 +53,8 @@ A signing-identity match against the locally installed Minecraft package is a lo
 
 GitHub Actions builds the Rust core for Android, runs Rust tests, runs Android unit tests, and creates debug and unsigned release APKs.
 
+The workflow pins Gradle 8.14.8 and uses the Gradle Actions cache, rather than relying on the runner's preinstalled Gradle version.
+
 - [Repository](https://github.com/Crocodil-client/YOLAClient)
 - [Android + Rust CI workflow](https://github.com/Crocodil-client/YOLAClient/actions/workflows/android.yml)
 - [APK import implementation notes](docs/GAME_APK_IMPORT.md)
