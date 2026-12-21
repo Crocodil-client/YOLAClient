@@ -80,13 +80,13 @@ class ElfDynamicDependencyParserTest {
         invalidNeededOffset: Boolean = false
     ): ByteArray {
         val stringTable = ArrayList<Byte>()
-        stringTable += 0
+        stringTable.add(0.toByte())
         val offsets = linkedMapOf<String, Int>()
         fun addString(value: String): Int {
             offsets[value]?.let { return it }
             val offset = stringTable.size
-            value.toByteArray(Charsets.US_ASCII).forEach(stringTable::add)
-            stringTable += 0
+            value.toByteArray(Charsets.US_ASCII).forEach { stringTable.add(it) }
+            stringTable.add(0.toByte())
             offsets[value] = offset
             return offset
         }
@@ -95,7 +95,7 @@ class ElfDynamicDependencyParserTest {
         val neededOffsets = needed.map(::addString)
         val strBytes = ByteArray(stringTable.size) { stringTable[it] }
 
-        val entryCount = 3 + needed.size + if (includeNull) 1 else 0
+        val entryCount = 3 + needed.size + (if (includeNull) 1 else 0)
         val programHeaderOffset = 64
         val programHeaderSize = 56
         val dynamicOffset = programHeaderOffset + programHeaderSize * 2
