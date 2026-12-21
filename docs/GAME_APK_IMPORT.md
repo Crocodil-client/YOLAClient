@@ -14,6 +14,8 @@ YOLA 0.7.4 repeats the free-space check before each extracted native-library wri
 
 YOLA 0.7.5 validates the full 64-byte ELF64 header for every extracted ARM64 library. The format gate checks little-endian encoding, AArch64 machine ID, shared-object type (ET_DYN), ELF version, header size, and bounded program-header entry/count fields. This rejects malformed or wrong-type inputs earlier; it still does not guarantee Android linker compatibility or Minecraft runtime compatibility.
 
+YOLA 0.7.6 cleans up older imported APKs and extracted native-library folders after the replacement import's preferences have been committed successfully. Cleanup accepts only importer-owned file-name patterns whose canonical parent is the expected app-private directory, and always preserves the newly active APK and library directory. Temporary APKs from interrupted earlier imports and incomplete staging directories are also removed. If metadata commit reports failure, cleanup is skipped.
+
 The importer:
 - opens Android's Storage Access Framework document picker;
 - copies the selected file into YOLA's app-private `files/game-apks` directory;
