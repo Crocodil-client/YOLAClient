@@ -37,6 +37,7 @@ internal object MinecraftArm64LibraryExtractor {
     private const val MAX_LIBRARY_COUNT = 256
     private const val MAX_SINGLE_LIBRARY_BYTES = 1024L * 1024L * 1024L
     private const val MAX_TOTAL_NATIVE_BYTES = 1792L * 1024L * 1024L
+    private const val MIN_FREE_SPACE_AFTER_EXTRACTION = 64L * 1024L * 1024L
     private val safeLibraryName = Regex("^[A-Za-z0-9_+.-]+\\.so$")
 
     @Throws(IOException::class, IllegalArgumentException::class)
@@ -75,6 +76,14 @@ internal object MinecraftArm64LibraryExtractor {
         }
 
         try {
+            val expectedNativeBytes = estimateArm64NativeBytes(apkFile)
+            if (!hasEnoughStorage(staging.usableSpace, expectedNativeBytes)) {
+                throw IOException(
+                    "Недостаточно свободного места для ARM64-библиотек: нужно примерно " +
+                        "${expectedNativeBytes / (1024L * 1024L)} МиБ плюс резерв 64 МиБ."
+                )
+            }
+
             val records = mutableListOf<ExtractedArm64Library>()
             val seenNames = mutableSetOf<String>()
             var totalBytes = 0L
@@ -192,6 +201,69 @@ internal object MinecraftArm64LibraryExtractor {
             staging.deleteRecursively()
             throw error
         }
+    }
+
+    /**
+     * Checks capacity without adding values, avoiding overflow for untrusted sizes.
+     * A reserve is kept free after extraction for normal app operation.
+     */
+    internal fun hasEnoughStorage(
+        availableBytes: Long,
+        requiredBytes: Long,
+        reserveBytes: Long = MIN_FREE_SPACE_AFTER_EXTRACTION
+    ): Boolean {
+        return availableBytes >= 0L &&
+            requiredBytes >= 0L &&
+            reserveBytes >= 0L &&
+            requiredBytes <= availableBytes &&
+            reserveBytes <= availableBytes - requiredBytes
+    }
+
+    /** Reads ZIP central-directory sizes before writing any extracted library. */
+    private fun estimateArm64NativeBytes(apkFile: File): Long {
+        val seenNames = mutableSetOf<String>()
+        var totalBytes = 0L
+        var libraryCount = 0
+        var foundGameLibrary = false
+
+        ZipFile(apkFile).use { archive ->
+            val entries = archive.entries()
+            while (entries.hasMoreElements()) {
+                val entry = entries.nextElement()
+                if (entry.isDirectory || !entry.name.startsWith(APK_LIB_PREFIX)) continue
+
+                val name = entry.name.removePrefix(APK_LIB_PREFIX)
+                if (name.isBlank() || name.contains('/') || name.contains(92.toChar())) continue
+                if (!name.endsWith(".so")) continue
+                if (!safeLibraryName.matches(name)) {
+                    throw IllegalArgumentException("Недопустимое имя нативной библиотеки в APK: $name")
+                }
+                if (!seenNames.add(name)) {
+                    throw IllegalArgumentException("В APK обнаружены повторяющиеся ARM64-библиотеки: $name")
+                }
+                if (libraryCount >= MAX_LIBRARY_COUNT) {
+                    throw IllegalArgumentException("В APK слишком много ARM64-библиотек.")
+                }
+                libraryCount++
+
+                if (entry.size < 0L) {
+                    throw IOException("Не удалось определить распакованный размер библиотеки $name.")
+                }
+                if (entry.size > MAX_SINGLE_LIBRARY_BYTES) {
+                    throw IllegalArgumentException("Нативная библиотека $name превышает 1 ГБ.")
+                }
+                if (entry.size > MAX_TOTAL_NATIVE_BYTES - totalBytes) {
+                    throw IllegalArgumentException("Суммарный размер ARM64-библиотек превышает допустимый лимит.")
+                }
+                totalBytes += entry.size
+                if (name == "libminecraftpe.so") foundGameLibrary = true
+            }
+        }
+
+        if (!foundGameLibrary) {
+            throw IllegalArgumentException("В APK не найдена ARM64-библиотека libminecraftpe.so.")
+        }
+        return totalBytes
     }
 
     fun readSnapshot(directory: File, expectedApkSha256: String): Arm64NativeLibrarySnapshot? {
