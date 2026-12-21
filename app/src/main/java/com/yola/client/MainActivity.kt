@@ -8,10 +8,12 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.StatFs
+import java.util.concurrent.Executors
 import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONObject
 import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -50,7 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 private const val MINECRAFT_PACKAGE = "com.mojang.minecraftpe"
-private const val LAUNCHER_VERSION = "0.6.0"
+private const val LAUNCHER_VERSION = "0.7.0"
 private const val MIN_MINECRAFT_RAM_BYTES = 1L * 1024L * 1024L * 1024L
 private const val MIN_MINECRAFT_STORAGE_BYTES = 1L * 1024L * 1024L * 1024L
 private const val MIN_MINECRAFT_GLES_VERSION = 0x00030001
@@ -85,10 +87,19 @@ class MainActivity : ComponentActivity() {
     private var nativeRuntimeStatus by mutableStateOf("Проверка Rust-ядра...")
     private var modules by mutableStateOf<List<YolaModule>>(emptyList())
     private var moduleMessage by mutableStateOf<String?>(null)
+    private var importedGame by mutableStateOf<ImportedMinecraftApk?>(null)
+    private var isImportingGame by mutableStateOf(false)
+    private val importExecutor = Executors.newSingleThreadExecutor()
+    private val gameApkPicker = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) importGameApk(uri)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         refreshMinecraftInstallation()
+        importedGame = MinecraftApkImporter.restore(this)
         nativeRuntimeStatus = YolaNativeBridge.status()
         loadModuleProfile()
 
@@ -100,6 +111,9 @@ class MainActivity : ComponentActivity() {
                 nativeRuntimeStatus = nativeRuntimeStatus,
                 modules = modules,
                 moduleMessage = moduleMessage,
+                importedGame = importedGame,
+                isImportingGame = isImportingGame,
+                onImportGameApk = ::openGameApkPicker,
                 onToggleModule = ::toggleModule,
                 onLaunchMinecraft = ::launchMinecraft,
                 onRefresh = ::refreshMinecraftInstallation,
@@ -245,6 +259,44 @@ class MainActivity : ComponentActivity() {
         moduleMessage = "Профиль проверен Rust и сохранён. Открой предпросмотр HUD, чтобы проверить модули."
     }
 
+    private fun openGameApkPicker() {
+        if (isImportingGame) return
+        gameApkPicker.launch(
+            arrayOf(
+                "application/vnd.android.package-archive",
+                "application/octet-stream"
+            )
+        )
+    }
+
+    private fun importGameApk(uri: Uri) {
+        if (isImportingGame) return
+        isImportingGame = true
+        statusMessage = "Импорт APK: копирование и проверка архива..."
+
+        importExecutor.execute {
+            try {
+                val result = MinecraftApkImporter.import(this, uri)
+                runOnUiThread {
+                    importedGame = result
+                    isImportingGame = false
+                    statusMessage =
+                        "APK Bedrock ${result.versionName} сохранён в приватной папке YOLA. Это пока не означает, что игра уже запускается через YOLA."
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    isImportingGame = false
+                    statusMessage = "Импорт не выполнен: ${error.message ?: "неизвестная ошибка"}"
+                }
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        importExecutor.shutdownNow()
+        super.onDestroy()
+    }
+
     private fun launchMinecraft() {
         val launchIntent = packageManager.getLaunchIntentForPackage(MINECRAFT_PACKAGE)
         if (launchIntent == null) {
@@ -296,6 +348,9 @@ private fun YolaLauncherApp(
     nativeRuntimeStatus: String,
     modules: List<YolaModule>,
     moduleMessage: String?,
+    importedGame: ImportedMinecraftApk?,
+    isImportingGame: Boolean,
+    onImportGameApk: () -> Unit,
     onToggleModule: (String, Boolean) -> Unit,
     onLaunchMinecraft: () -> Unit,
     onRefresh: () -> Unit,
@@ -395,7 +450,7 @@ private fun YolaLauncherApp(
                             colors = ButtonDefaults.buttonColors(containerColor = Accent)
                         ) {
                             Text(
-                                if (installation != null) "ЗАПУСТИТЬ MINECRAFT" else "ОТКРЫТЬ GOOGLE PLAY",
+                                if (installation != null) "ЗАПУСТИТЬ MINECRAFT ВНЕШНЕ" else "ОТКРЫТЬ GOOGLE PLAY",
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 0.5.sp
                             )
@@ -408,6 +463,38 @@ private fun YolaLauncherApp(
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
                         ) {
                             Text("ПРОВЕРИТЬ УСТАНОВКУ")
+                        }
+
+                        OutlinedButton(
+                            onClick = onImportGameApk,
+                            enabled = !isImportingGame,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(15.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                        ) {
+                            Text(if (isImportingGame) "ИМПОРТ APK..." else "ИМПОРТИРОВАТЬ ЛИЦЕНЗИОННЫЙ APK BEDROCK")
+                        }
+
+                        if (importedGame != null) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    "ИМПОРТИРОВАНО: BEDROCK ${importedGame.versionName}",
+                                    color = Success,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    "ARM64 • ${importedGame.sizeBytes / (1024L * 1024L)} МБ • SHA-256 ${importedGame.sha256.take(16)}…",
+                                    color = Muted,
+                                    fontSize = 11.sp
+                                )
+                                Text(
+                                    "APK сохранён в приватном хранилище. Подпись издателя пока не проверена; запуск этого APK через YOLA ещё не подключён.",
+                                    color = Muted,
+                                    fontSize = 11.sp,
+                                    lineHeight = 16.sp
+                                )
+                            }
                         }
                     }
                 }
