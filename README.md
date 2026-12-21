@@ -1,6 +1,6 @@
 # YOLA Launcher
 
-Standalone Android launcher for Minecraft Bedrock. Application ID: `com.yola.client`.
+Standalone Android launcher for Minecraft Bedrock. Application ID: `com.yola.client`. The launcher minimum Android version is Android 9 (API 28).
 
 ## What this build does
 
@@ -27,3 +27,8 @@ A future in-game client requires a separately verified integration surface that 
 GitHub Actions builds a debug APK on pushes to `main` and `feature/standalone-launcher`, pull requests targeting `main`, and manual workflow dispatch. The artifact is named `YOLA-Launcher-Android-0.2.0`.
 
 The artifact contains the debug APK. It is not a Minecraft add-on or a LeviLauncher mod.
+
+
+## Samsung device compatibility
+
+YOLA is not restricted to one Samsung model. The launcher is built with Android 9 (API 28) as its minimum OS level and performs advisory checks for device RAM and reported OpenGL ES capability. These checks are not a certification that Minecraft will run: actual compatibility depends on the device firmware, GPU driver, available memory, Minecraft's own requirements, and the exact game build. Devices that cannot install or run the official Minecraft version are outside the supported game-compatibility range.
