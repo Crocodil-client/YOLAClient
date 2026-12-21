@@ -2,7 +2,7 @@ name: YOLA Launcher Android APK
 
 on:
   push:
-    branches: [ main, feature/standalone-launcher ]
+    branches: [ main, feature/standalone-launcher, feature/performance-integration-foundation ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
@@ -27,11 +27,16 @@ jobs:
           gradle-version: '8.9'
       - name: Build debug APK
         run: gradle :app:assembleDebug
-      - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk YOLA-Launcher-Android-0.2.0.apk
-      - name: Upload APK
+      - name: Build optimized release APK
+        run: gradle :app:assembleRelease
+      - name: Collect APKs
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/YOLA-Launcher-Android-0.3.0-debug.apk
+          cp app/build/outputs/apk/release/app-release-unsigned.apk dist/YOLA-Launcher-Android-0.3.0-release-unsigned.apk
+      - name: Upload APKs
         uses: actions/upload-artifact@v4
         with:
-          name: YOLA-Launcher-Android-0.2.0
-          path: YOLA-Launcher-Android-0.2.0.apk
+          name: YOLA-Launcher-Android-0.3.0
+          path: dist/*.apk
           if-no-files-found: error
