@@ -119,3 +119,15 @@ References:
 
 ### Gate before implementing the native client core
 Do not add mock HUD/ClickGUI screens or advertise integration before a legal and technically verified launch/runtime path exists for the exact game build. Keep launcher optimization work separate from actual in-game rendering and feature work. A CI APK build is not evidence of native integration.
+
+## YOLA workspace prototype
+
+The 0.8.0 work adds an **app-side configuration workspace**, not the in-game integration milestone:
+
+- ClickGUI-style module manager backed by the existing Rust module catalog and profile validator.
+- Category filtering and text search for the current catalog.
+- Persistent module enable states.
+- A draggable HUD layout canvas with per-widget normalized positions saved in YOLA preferences.
+- A saved crosshair-size setting and a layout reset action.
+
+The canvas labels unavailable game values explicitly (for example, FPS has no game data and coordinates/CPS/armor are marked as demo data). It does not render on the Minecraft surface and does not read the live world/player state. The workspace is useful for UI and profile development, but it does not close the platform integration feasibility gate above.
