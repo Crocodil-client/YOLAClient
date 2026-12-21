@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <!-- Keep imported game binaries out of cloud backups. -->
+        <exclude domain="file" path="game-apks/" />
+        <exclude domain="file" path="minecraft-runtime/" />
+    </cloud-backup>
+    <device-transfer>
+        <!-- Re-import the game APK on the destination device. -->
+        <exclude domain="file" path="game-apks/" />
+        <exclude domain="file" path="minecraft-runtime/" />
+    </device-transfer>
+</data-extraction-rules>
