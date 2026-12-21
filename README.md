@@ -1,6 +1,6 @@
 # YOLA Launcher
 
-Standalone Android launcher for Minecraft Bedrock. Application ID: `com.yola.client`. The launcher minimum Android version is Android 9 (API 28).
+Standalone Android launcher for Minecraft Bedrock. Application ID: `com.yola.client`. The launcher minimum Android version is Android 9 (API 28). It also displays advisory checks for more than 1 GB of RAM, at least 1 GB of available internal storage, and OpenGL ES 3.1 or higher.
 
 ## What this build does
 
