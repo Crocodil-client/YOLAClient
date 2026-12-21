@@ -70,6 +70,31 @@ object MinecraftApkImporter {
             ?: return null
         if (!MinecraftArm64LibraryExtractor.verifyIntegrity(nativeSnapshot)) return null
 
+        val libraryDescriptions = nativeSnapshot.libraries.map { library ->
+            val dynamic = ElfDynamicDependencyParser.parse(
+                File(nativeSnapshot.directory, library.fileName)
+            )
+            ElfLibraryDescription(
+                fileName = library.fileName,
+                soname = dynamic.soname,
+                neededLibraries = dynamic.neededLibraries
+            )
+        }
+        val gameLibraryDescription = libraryDescriptions.first {
+            it.fileName == nativeSnapshot.gameLibrary.fileName
+        }
+        val loadPlan = ElfLibraryLoadPlanner.createPlan(
+            nativeSnapshot.gameLibrary.fileName,
+            libraryDescriptions
+        )
+        val apkSigningIdentity = readPackageInfo(context.packageManager, canonicalFile)
+            ?.signingInfo
+            ?.toYolaSigningIdentity()
+        val installedSigningIdentity = readInstalledSigningIdentity(context.packageManager)
+        val signatureVerified = installedSigningIdentity != null &&
+            apkSigningIdentity != null &&
+            MinecraftSigningIdentityMatcher.matches(installedSigningIdentity, apkSigningIdentity)
+
         return ImportedMinecraftApk(
             versionName = versionName,
             versionCode = versionCode,
@@ -79,25 +104,17 @@ object MinecraftApkImporter {
             sizeBytes = preferences.getLong("size_bytes", canonicalFile.length()),
             gameLibrarySha256 = nativeSnapshot.gameLibrary.sha256,
             gameLibrarySizeBytes = nativeSnapshot.gameLibrary.sizeBytes,
-            gameLibrarySoname = preferences.getString("game_library_soname", null),
-            gameLibraryNeededLibraries = preferences.getString("game_library_needed", null)
-                ?.split("\n")
-                ?.filter { it.isNotBlank() }
-                ?: emptyList(),
-            nativeLoadOrder = preferences.getString("native_load_order", null)
-                ?.split("\n")
-                ?.filter { it.isNotBlank() }
-                ?: emptyList(),
-            nonPackagedDependencies = preferences.getString("external_dependencies", null)
-                ?.split("\n")
-                ?.filter { it.isNotBlank() }
-                ?: emptyList(),
+            gameLibrarySoname = gameLibraryDescription.soname,
+            gameLibraryNeededLibraries = gameLibraryDescription.neededLibraries,
+            nativeLoadOrder = loadPlan.orderedPackagedLibraries,
+            nonPackagedDependencies = loadPlan.nonPackagedDependencies,
             nativeLibraryDirectory = nativeSnapshot.directory.absolutePath,
             nativeLibraryCount = nativeSnapshot.libraries.size,
             nativeLibraryBytes = nativeSnapshot.totalBytes,
-            signerSha256 = preferences.getString("signer_sha256", null),
-            signatureVerifiedAgainstInstalledGame =
-                preferences.getBoolean("signature_verified", false),
+            signerSha256 = apkSigningIdentity?.currentSigners
+                ?.sorted()
+                ?.joinToString(","),
+            signatureVerifiedAgainstInstalledGame = signatureVerified,
             filePath = canonicalFile.absolutePath
         )
     }
