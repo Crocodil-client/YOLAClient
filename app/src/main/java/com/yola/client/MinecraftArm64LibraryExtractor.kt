@@ -130,6 +130,12 @@ internal object MinecraftArm64LibraryExtractor {
                         }
 
                         target.outputStream().buffered().use { output ->
+                            if (!hasEnoughStorage(staging.usableSpace, header.size.toLong())) {
+                                throw IOException(
+                                    "Недостаточно свободного места во время распаковки ARM64-библиотек. " +
+                                        "YOLA сохраняет резерв 64 МиБ."
+                                )
+                            }
                             output.write(header)
                             digest.update(header)
                             written = header.size.toLong()
@@ -139,6 +145,12 @@ internal object MinecraftArm64LibraryExtractor {
                             while (true) {
                                 val count = input.read(buffer)
                                 if (count < 0) break
+                                if (!hasEnoughStorage(staging.usableSpace, count.toLong())) {
+                                    throw IOException(
+                                        "Недостаточно свободного места во время распаковки ARM64-библиотек. " +
+                                            "YOLA сохраняет резерв 64 МиБ."
+                                    )
+                                }
                                 written += count.toLong()
                                 totalBytes += count.toLong()
                                 if (written > MAX_SINGLE_LIBRARY_BYTES ||
