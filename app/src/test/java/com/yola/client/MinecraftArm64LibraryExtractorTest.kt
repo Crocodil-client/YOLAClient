@@ -145,4 +145,24 @@ class MinecraftArm64LibraryExtractorTest {
             directory.deleteRecursively()
         }
     }
+    @Test
+    fun refusesToReuseTamperedNativeLibraryCache() {
+        withTempDirectory { root ->
+            val apk = createApk(
+                root,
+                mapOf("lib/arm64-v8a/libminecraftpe.so" to fakeElf())
+            )
+            val destination = File(root, "runtime/cache")
+            val apkSha = "f".repeat(64)
+            val first = MinecraftArm64LibraryExtractor.extract(apk, destination, apkSha, null)
+            File(first.directory, "libminecraftpe.so").writeBytes(ByteArray(64) { 7 })
+
+            val error = runCatching {
+                MinecraftArm64LibraryExtractor.extract(apk, destination, apkSha, null)
+            }.exceptionOrNull()
+
+            assertNotNull(error)
+        }
+    }
+
 }
