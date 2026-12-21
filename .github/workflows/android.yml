@@ -86,12 +86,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          APK_ANALYZER="$(find "$ANDROID_SDK_ROOT/build-tools" -maxdepth 2 -type f -name apkanalyzer | sort -V | tail -n1)"
-          test -x "$APK_ANALYZER"
+          AAPT="$(find "$ANDROID_SDK_ROOT/build-tools" -maxdepth 2 -type f -name aapt | sort -V | tail -n1)"
+          test -x "$AAPT"
           for APK in app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/release/app-release-unsigned.apk; do
-            PACKAGE_ID="$("$APK_ANALYZER" manifest application-id "$APK")"
-            VERSION_NAME="$("$APK_ANALYZER" manifest version-name "$APK")"
-            VERSION_CODE="$("$APK_ANALYZER" manifest version-code "$APK")"
+            test -s "$APK"
+            BADGING="$("$AAPT" dump badging "$APK")"
+            PACKAGE_ID="$(printf '%s\n' "$BADGING" | sed -nE "s/^package: name='([^']+)'.*/\\1/p")"
+            VERSION_CODE="$(printf '%s\n' "$BADGING" | sed -nE "s/^package:.* versionCode='([^']+)'.*/\\1/p")"
+            VERSION_NAME="$(printf '%s\n' "$BADGING" | sed -nE "s/^package:.* versionName='([^']+)'.*/\\1/p")"
             test "$PACKAGE_ID" = "com.yola.client"
             test "$VERSION_NAME" = "$YOLA_VERSION_NAME"
             test "$VERSION_CODE" = "$YOLA_VERSION_CODE"
