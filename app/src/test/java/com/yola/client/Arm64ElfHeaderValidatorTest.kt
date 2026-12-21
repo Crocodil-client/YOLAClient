@@ -53,6 +53,20 @@ class Arm64ElfHeaderValidatorTest {
     }
 
     @Test
+    fun rejectsUnsupportedElfHeaderVersion() {
+        val header = validHeader()
+        putU32(header, 20, 0)
+        assertFalse(Arm64ElfHeaderValidator.isElf64Aarch64(header))
+    }
+
+    @Test
+    fun rejectsTooSmallProgramHeaderEntrySize() {
+        val header = validHeader()
+        putU16(header, 54, 20)
+        assertFalse(Arm64ElfHeaderValidator.isElf64Aarch64(header))
+    }
+
+    @Test
     fun rejectsIncorrectElfHeaderSize() {
         val header = validHeader()
         putU16(header, 52, 20)
