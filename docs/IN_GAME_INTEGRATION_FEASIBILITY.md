@@ -55,3 +55,29 @@ A real proof must show, on an unmodified retail Samsung device and the exact tar
 3. touch input reaches the UI and is handled correctly;
 4. no game binary, process memory, or protected data is patched or injected;
 5. the implementation survives game relaunch and a clean app reinstall.
+
+
+## Re-check for Bedrock 1.26.40 (2026-12-21)
+
+The official 1.26.40 creator notes list `@minecraft/server` 2.9.0 and a beta `@minecraft/server-ui` 2.2.0. The documented `@minecraft/server-ui` surface is dialog-oriented (ActionFormData, MessageFormData, ModalFormData); the newer DDUI `CustomForm` adds buttons, toggles, dropdowns, sliders and observable values, but Microsoft's DDUI introduction explicitly requires a behavior pack with scripting enabled. These APIs do not document a standalone Android launcher API for a persistent native HUD drawn in the game's render surface.
+
+Sources:
+- https://learn.microsoft.com/en-us/minecraft/creator/documents/update1.26.40?view=minecraft-bedrock-stable
+- https://learn.microsoft.com/en-us/minecraft/creator/documents/scripting/intro-to-ddui?view=minecraft-bedrock-stable
+- https://learn.microsoft.com/en-us/minecraft/creator/scriptapi/minecraft/server-ui/minecraft-server-ui?view=minecraft-bedrock-stable
+- https://learn.microsoft.com/en-us/minecraft/creator/scriptapi/minecraft/server-ui/customform?view=minecraft-bedrock-experimental
+
+### Alternative native-host architectures reviewed
+
+Two independent open-source examples demonstrate that a custom Android game host is technically possible, but neither is a documented Minecraft extension API:
+
+- CaramelClient describes a launcher that imports the user's licensed Minecraft APK and loads native `.so` modules through its own SweetLoader runtime. Its README describes hook installation, patches, keyboard/gamepad callbacks, and an in-game ImGui menu. This is a different product architecture and does not prove YOLA compatibility with Bedrock 1.26.40. Source: https://github.com/ChimeraAnt-DEV/CaramelClient
+- KafkaLauncher describes a proof-of-concept that hosts Minecraft in its own process and forwards native startup, but it uses inline hooks and explicitly limits its tested target to Minecraft 1.21.51.02 on ARM64. It is not evidence for 1.26.40 or broad Samsung support. Source: https://github.com/EnderNebula/KafkaLauncher
+
+These projects show the engineering route used by some native clients, not a supported or version-independent interface. Their in-process hook/loader mechanisms fall outside the current YOLA constraints. Reusing them would also require an exact-game-build and ABI validation matrix; a successful Gradle build is not proof of game launch or rendering.
+
+### Current decision
+
+No implementation change is made to claim in-game rendering. Under the current constraints (no behavior/resource pack, no Android system overlay, no third-party launcher mod, no process injection or memory/binary patching), there is still no verified integration path for a persistent ClickGUI/HUD on Bedrock Android 1.26.40.
+
+YOLA 0.6.0's Client Lab remains an in-app preview only. It can validate visual design and settings interactions, but it is not presented as a Minecraft integration. Do not change its module status to "in-game" until the acceptance checks above pass on an unmodified retail device with the exact Minecraft build.
