@@ -260,14 +260,24 @@ internal object MinecraftBuildVersionResolver {
             ?.trim()
             ?.substringBefore('-')
             ?.substringBefore('_')
-        if (manifest != null && dottedVersion.matches(manifest)) {
-            return if (manifest.startsWith("1.")) manifest else "1.$manifest"
+        val normalizedManifest = manifest
+            ?.takeIf { dottedVersion.matches(it) }
+            ?.let { if (it.startsWith("1.")) it else "1.$it" }
+
+        // Prefer a complete manifest version. If it only says "1.26.40",
+        // the numeric versionCode can still identify the exact .00/.20/etc build.
+        if (normalizedManifest != null && normalizedManifest.split('.').size >= 4) {
+            return normalizedManifest
         }
 
-        val match = versionCodePattern.matchEntire(versionCode.toString()) ?: return null
-        val year = match.groupValues[1]
-        val month = match.groupValues[2]
-        val build = match.groupValues[3]
-        return "1.$year.$month.$build"
+        val match = versionCodePattern.matchEntire(versionCode.toString())
+        if (match != null) {
+            val year = match.groupValues[1]
+            val month = match.groupValues[2]
+            val build = match.groupValues[3]
+            return "1.$year.$month.$build"
+        }
+
+        return normalizedManifest
     }
 }
