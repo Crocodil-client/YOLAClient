@@ -197,7 +197,7 @@ internal object MinecraftArm64LibraryExtractor {
             if (!root.isDirectory || !manifestFile.isFile) return null
 
             val properties = Properties()
-            FileInputStream(manifestFile).use(properties::load)
+            FileInputStream(manifestFile).use { input -> properties.load(input) }
             if (properties.getProperty("manifest_version") != MANIFEST_VERSION ||
                 properties.getProperty("apk_sha256") != expectedApkSha256.lowercase()
             ) {
