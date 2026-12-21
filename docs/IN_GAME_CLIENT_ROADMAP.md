@@ -93,3 +93,29 @@ YOLA will not claim native in-game integration until a documented, version-compa
 ## Broad Samsung support target
 
 YOLA must not be hard-coded for one Galaxy model. The launcher minimum OS target is Android 9 (API 28). Runtime checks are advisory only; they must not claim that a device is compatible solely because its manufacturer is Samsung. Compatibility must be validated against the exact Minecraft release, Android version, GPU/OpenGL ES driver, available RAM, and physical-device launch tests. Maintain a test matrix across representative Galaxy A, M, F, and S series devices where hardware is available; do not claim every model has passed until it has been tested.
+
+
+## Clarified product requirement: integrated YOLA launcher
+
+The product is a standalone YOLA Android launcher that owns the Minecraft launch workflow and integrates YOLA client features into the gameplay session. It is not a companion app that merely starts the system-installed Minecraft package, not a LeviLauncher add-on, not an Android overlay, and not a manually imported `.mcpack`/`.mcaddon`.
+
+### Required product architecture
+- A YOLA-managed Minecraft instance/version flow using an authentic user-owned Minecraft installation.
+- A client integration/runtime owned and packaged by YOLA.
+- In-game rendering and touch-input integration proven on the exact supported Minecraft build.
+- An in-game module menu and HUD backed by real runtime data; unavailable data must be reported, never fabricated.
+- Version/ABI/device capability checks and fail-closed behavior when an integration is not validated.
+
+### Current code gap
+The existing YOLA 0.4.0 branch still uses Android `PackageManager.getLaunchIntentForPackage()` to start the separately installed Minecraft app. It does not own a Minecraft runtime and cannot attach a YOLA renderer or module runtime to that separate process. The current APK is therefore only a launcher shell and must not be described as an integrated client.
+
+### Platform feasibility
+Microsoft's public Bedrock Script API supports behavior-pack-based forms and DDUI, but that does not provide a native in-process renderer/input API for a standalone launcher. Independent third-party launcher projects demonstrate a different architecture: import a user-owned Minecraft APK, create an isolated instance, and load a native client runtime alongside the game. Those projects document native hooks/patches and per-build compatibility requirements; this is not a supported Mojang extension interface and must not be assumed to work for 1.26.40 or every Samsung device without exact-version testing.
+
+References:
+- https://learn.microsoft.com/en-us/minecraft/creator/documents/scripting/intro-to-ddui?view=minecraft-bedrock-stable
+- https://github.com/ChimeraAnt-DEV/CaramelClient
+- https://github.com/ChimeraAnt-DEV/CaramelClient/blob/main/docs/guide/compatibility.md
+
+### Gate before implementing the native client core
+Do not add mock HUD/ClickGUI screens or advertise integration before a legal and technically verified launch/runtime path exists for the exact game build. Keep launcher optimization work separate from actual in-game rendering and feature work. A CI APK build is not evidence of native integration.
