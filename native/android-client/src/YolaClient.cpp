@@ -2,359 +2,156 @@
 #include <pl/ModMenu.hpp>
 
 #include <algorithm>
-#include <atomic>
-#include <charconv>
+#include <array>
+#include <cstddef>
 #include <cstdint>
-#include <mutex>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace {
+enum : std::uint32_t { Client = 0, Watermark = 1, Crosshair = 2, ArrayList = 3 };
+enum class DrawType : std::uint32_t { Text = 1, RectFilled = 2 };
 
-constexpr std::string_view kClientModule = "yola.client";
-constexpr std::string_view kWatermarkModule = "yola.watermark";
-constexpr std::string_view kCrosshairModule = "yola.crosshair";
-constexpr std::string_view kArrayListModule = "yola.arraylist";
+struct YolaDrawCommand {
+    std::uint32_t kind;
+    float x, y, w, h;
+    std::uint32_t color;
+    float size;
+    std::uint8_t text[64];
+};
 
-std::atomic_bool gClientEnabled{true};
-std::atomic_bool gWatermarkEnabled{true};
-std::atomic_bool gCrosshairEnabled{true};
-std::atomic_bool gArrayListEnabled{true};
-std::atomic_int gCrosshairSize{12};
-std::atomic_int gCrosshairGap{6};
-std::atomic<std::uint32_t> gCrosshairColor{0xFFFFFFFFU};
-
-std::mutex gTextMutex;
-std::string gWatermarkText{"YOLA CLIENT"};
-
-bool parseInt(std::string_view value, int &result) {
-    int parsed{};
-    const auto *begin = value.data();
-    const auto *end = begin + value.size();
-    const auto conversion = std::from_chars(begin, end, parsed);
-    if (conversion.ec != std::errc{} || conversion.ptr != end) {
-        return false;
-    }
-    result = parsed;
-    return true;
+extern "C" {
+void yola_core_init();
+void yola_core_set_module_enabled(std::uint32_t, std::uint8_t);
+void yola_core_set_config(std::uint32_t, const std::uint8_t *, std::size_t,
+                          const std::uint8_t *, std::size_t);
+std::size_t yola_core_build_hud(std::uint32_t, float, float,
+                                YolaDrawCommand *, std::size_t);
 }
 
-bool parseColor(std::string_view value, std::uint32_t &result) {
-    if (value.size() != 7 || value.front() != '#') {
-        return false;
-    }
+constexpr std::string_view kClient = "yola.client";
+constexpr std::string_view kWatermark = "yola.watermark";
+constexpr std::string_view kCrosshair = "yola.crosshair";
+constexpr std::string_view kArrayList = "yola.arraylist";
 
-    std::uint32_t rgb{};
-    const auto conversion = std::from_chars(
-        value.data() + 1, value.data() + value.size(), rgb, 16);
-    if (conversion.ec != std::errc{} ||
-        conversion.ptr != value.data() + value.size()) {
-        return false;
-    }
-
-    result = 0xFF000000U | (rgb & 0x00FFFFFFU);
-    return true;
-}
-
-pl::modmenu::DrawCommand rect(float x, float y, float width, float height,
-                              std::uint32_t color) {
-    pl::modmenu::DrawCommand command{};
-    command.type = pl::modmenu::DrawCommandType::RectFilled;
-    command.x = x;
-    command.y = y;
-    command.w = width;
-    command.h = height;
-    command.color = color;
-    return command;
-}
-
-pl::modmenu::DrawCommand text(float x, float y, std::string value,
-                              std::uint32_t color, float size) {
-    pl::modmenu::DrawCommand command{};
-    command.type = pl::modmenu::DrawCommandType::Text;
-    command.x = x;
-    command.y = y;
-    command.w = 240.0F;
-    command.h = size + 6.0F;
-    command.color = color;
-    command.size = size;
-    command.text = std::move(value);
-    return command;
-}
-
-void clearModuleDrawCommands(std::string_view moduleId) {
+void clearCommands(std::string_view id) {
     const std::vector<pl::modmenu::DrawCommand> empty;
-    pl::modmenu::submitDrawCommands(moduleId, empty);
+    pl::modmenu::submitDrawCommands(id, empty);
 }
 
-void drawWatermark(bool visible) {
-    if (!visible || !gClientEnabled.load()) {
-        clearModuleDrawCommands(kWatermarkModule);
-        return;
+pl::modmenu::DrawCommand convert(const YolaDrawCommand &src) {
+    pl::modmenu::DrawCommand dst{};
+    dst.x = src.x; dst.y = src.y; dst.w = src.w; dst.h = src.h;
+    dst.color = src.color; dst.size = src.size;
+    if (src.kind == static_cast<std::uint32_t>(DrawType::Text)) {
+        dst.type = pl::modmenu::DrawCommandType::Text;
+        const auto end = std::find(std::begin(src.text), std::end(src.text), 0);
+        dst.text.assign(reinterpret_cast<const char *>(src.text),
+                        static_cast<std::size_t>(end - std::begin(src.text)));
+    } else if (src.kind == static_cast<std::uint32_t>(DrawType::RectFilled)) {
+        dst.type = pl::modmenu::DrawCommandType::RectFilled;
     }
-
-    std::string label;
-    {
-        std::lock_guard lock(gTextMutex);
-        label = gWatermarkText;
-    }
-
-    std::vector<pl::modmenu::DrawCommand> commands;
-    commands.reserve(2);
-    commands.push_back(rect(18.0F, 18.0F, 154.0F, 32.0F, 0xCC1B1730U));
-    commands.push_back(text(28.0F, 24.0F, std::move(label),
-                            0xFFFFFFFFU, 17.0F));
-    pl::modmenu::submitDrawCommands(kWatermarkModule, commands);
+    return dst;
 }
 
-void drawCrosshair(bool visible) {
-    if (!visible || !gClientEnabled.load()) {
-        clearModuleDrawCommands(kCrosshairModule);
-        return;
-    }
-
-    const auto surface = pl::modmenu::getHudSurfaceSize();
-    if (surface.width <= 0.0F || surface.height <= 0.0F) {
-        clearModuleDrawCommands(kCrosshairModule);
-        return;
-    }
-
-    const float centerX = surface.width * 0.5F;
-    const float centerY = surface.height * 0.5F;
-    const float arm = static_cast<float>(
-        std::clamp(gCrosshairSize.load(), 4, 32));
-    const float gap = static_cast<float>(
-        std::clamp(gCrosshairGap.load(), 0, 24));
-    constexpr float thickness = 2.0F;
-    const auto color = gCrosshairColor.load();
-
+void refreshOne(std::uint32_t coreId, std::string_view menuId,
+                float width, float height) {
+    std::array<YolaDrawCommand, 16> native{};
+    const auto count = std::min(
+        yola_core_build_hud(coreId, width, height, native.data(), native.size()),
+        native.size());
     std::vector<pl::modmenu::DrawCommand> commands;
-    commands.reserve(4);
-    commands.push_back(rect(centerX - thickness * 0.5F,
-                            centerY - gap - arm,
-                            thickness, arm, color));
-    commands.push_back(rect(centerX - thickness * 0.5F,
-                            centerY + gap,
-                            thickness, arm, color));
-    commands.push_back(rect(centerX - gap - arm,
-                            centerY - thickness * 0.5F,
-                            arm, thickness, color));
-    commands.push_back(rect(centerX + gap,
-                            centerY - thickness * 0.5F,
-                            arm, thickness, color));
-    pl::modmenu::submitDrawCommands(kCrosshairModule, commands);
-}
-
-void drawArrayList(bool visible) {
-    if (!visible || !gClientEnabled.load()) {
-        clearModuleDrawCommands(kArrayListModule);
-        return;
-    }
-
-    const auto surface = pl::modmenu::getHudSurfaceSize();
-    if (surface.width <= 0.0F || surface.height <= 0.0F) {
-        clearModuleDrawCommands(kArrayListModule);
-        return;
-    }
-
-    const float panelWidth = 142.0F;
-    const float left = std::max(8.0F, surface.width - panelWidth - 18.0F);
-    const float top = 18.0F;
-    std::vector<pl::modmenu::DrawCommand> commands;
-    commands.reserve(8);
-
-    const std::vector<std::string> enabledModules{
-        "YOLA CLIENT",
-        gWatermarkEnabled.load() ? "WATERMARK" : "",
-        gCrosshairEnabled.load() ? "CROSSHAIR" : "",
-        "ARRAYLIST"
-    };
-
-    float y = top;
-    for (const auto &name : enabledModules) {
-        if (name.empty()) {
-            continue;
-        }
-        commands.push_back(rect(left, y, panelWidth, 22.0F, 0xB31B1730U));
-        commands.push_back(text(left + 8.0F, y + 3.0F, name,
-                                0xFFEDEBFFU, 13.0F));
-        y += 24.0F;
-    }
-
-    pl::modmenu::submitDrawCommands(kArrayListModule, commands);
+    commands.reserve(count);
+    for (std::size_t i = 0; i < count; ++i) commands.push_back(convert(native[i]));
+    pl::modmenu::submitDrawCommands(menuId, commands);
 }
 
 void refreshHud() {
-    const bool clientEnabled = gClientEnabled.load();
-    drawWatermark(clientEnabled && gWatermarkEnabled.load());
-    drawCrosshair(clientEnabled && gCrosshairEnabled.load());
-    drawArrayList(clientEnabled && gArrayListEnabled.load());
+    const auto size = pl::modmenu::getHudSurfaceSize();
+    const float width = std::max(0.0F, size.width);
+    const float height = std::max(0.0F, size.height);
+    refreshOne(Watermark, kWatermark, width, height);
+    refreshOne(Crosshair, kCrosshair, width, height);
+    refreshOne(ArrayList, kArrayList, width, height);
+}
+
+std::uint32_t coreId(std::string_view id) {
+    if (id == kClient) return Client;
+    if (id == kWatermark) return Watermark;
+    if (id == kCrosshair) return Crosshair;
+    if (id == kArrayList) return ArrayList;
+    return UINT32_MAX;
 }
 
 class YolaClient {
 public:
-    YolaClient() : mSelf(*ll::mod::NativeMod::current()) {}
-
+    YolaClient() : self(*ll::mod::NativeMod::current()) {}
     bool load() {
-        mSelf.getLogger().info(
-            "YOLA native module loaded; target Minecraft Bedrock 1.26.40.");
+        yola_core_init();
+        self.getLogger().info("YOLA Rust core loaded for Bedrock 1.26.40.");
         return true;
     }
-
     bool enable() {
-        const auto ownerId = mSelf.getId();
+        const auto owner = self.getId();
+        const bool a = pl::modmenu::ModuleBuilder(std::string(kClient), "YOLA Client")
+            .modId(owner).description("Main YOLA switch.").defaultEnabled(true)
+            .onToggle(onToggle).registerModule();
+        const bool b = pl::modmenu::ModuleBuilder(std::string(kWatermark), "Watermark")
+            .modId(owner).description("YOLA HUD label.").defaultEnabled(true)
+            .onToggle(onToggle)
+            .config("text", "Text", pl::modmenu::ConfigType::Text, "YOLA CLIENT")
+            .onConfigChanged(onConfig).registerModule();
+        const bool c = pl::modmenu::ModuleBuilder(std::string(kCrosshair), "Crosshair")
+            .modId(owner).description("Configurable center crosshair.").defaultEnabled(true)
+            .onToggle(onToggle)
+            .config("size", "Size", pl::modmenu::ConfigType::SliderInt, "12", "4", "32")
+            .config("gap", "Gap", pl::modmenu::ConfigType::SliderInt, "6", "0", "24")
+            .config("color", "Color", pl::modmenu::ConfigType::Color, "#FFFFFF")
+            .onConfigChanged(onConfig).registerModule();
+        const bool d = pl::modmenu::ModuleBuilder(std::string(kArrayList), "ArrayList")
+            .modId(owner).description("Enabled YOLA HUD modules.").defaultEnabled(true)
+            .onToggle(onToggle).registerModule();
 
-        const bool clientRegistered =
-            pl::modmenu::ModuleBuilder(
-                std::string(kClientModule), "YOLA Client")
-                .modId(ownerId)
-                .description("Main switch for the YOLA in-game modules.")
-                .defaultEnabled(true)
-                .onToggle(onModuleToggle)
-                .registerModule();
-
-        const bool watermarkRegistered =
-            pl::modmenu::ModuleBuilder(
-                std::string(kWatermarkModule), "Watermark")
-                .modId(ownerId)
-                .description("Displays the YOLA label in the HUD.")
-                .defaultEnabled(true)
-                .onToggle(onModuleToggle)
-                .config("text", "Text",
-                        pl::modmenu::ConfigType::Text, "YOLA CLIENT")
-                .onConfigChanged(onConfigChanged)
-                .registerModule();
-
-        const bool crosshairRegistered =
-            pl::modmenu::ModuleBuilder(
-                std::string(kCrosshairModule), "Crosshair")
-                .modId(ownerId)
-                .description("Draws a configurable center crosshair.")
-                .defaultEnabled(true)
-                .onToggle(onModuleToggle)
-                .config("size", "Size",
-                        pl::modmenu::ConfigType::SliderInt, "12", "4", "32")
-                .config("gap", "Gap",
-                        pl::modmenu::ConfigType::SliderInt, "6", "0", "24")
-                .config("color", "Color",
-                        pl::modmenu::ConfigType::Color, "#FFFFFF")
-                .onConfigChanged(onConfigChanged)
-                .registerModule();
-
-        const bool arrayListRegistered =
-            pl::modmenu::ModuleBuilder(
-                std::string(kArrayListModule), "ArrayList")
-                .modId(ownerId)
-                .description("Lists the enabled YOLA HUD modules.")
-                .defaultEnabled(true)
-                .onToggle(onModuleToggle)
-                .registerModule();
-
-        const bool menuButtonVisible =
-            pl::modmenu::setFloatingMenuButtonVisible(true);
-
-        if (!clientRegistered || !watermarkRegistered ||
-            !crosshairRegistered || !arrayListRegistered) {
-            mSelf.getLogger().error(
-                "YOLA Mod Menu registration failed: client={} watermark={} "
-                "crosshair={} arraylist={}",
-                clientRegistered, watermarkRegistered,
-                crosshairRegistered, arrayListRegistered);
+        pl::modmenu::setFloatingMenuButtonVisible(true);
+        if (!(a && b && c && d)) {
+            self.getLogger().error("Failed to register one or more YOLA modules.");
             unregisterModules();
             return false;
         }
-
-        if (!menuButtonVisible) {
-            mSelf.getLogger().warn(
-                "LeviLauncher did not confirm the floating Mod Menu button.");
-        }
-
         refreshHud();
-        mSelf.getLogger().info(
-            "Registered YOLA Client, Watermark, Crosshair and ArrayList.");
         return true;
     }
-
-    bool disable() {
-        clearHud();
-        unregisterModules();
-        mSelf.getLogger().info("YOLA native module disabled.");
-        return true;
-    }
-
-    bool unload() {
-        clearHud();
-        unregisterModules();
-        mSelf.getLogger().info("YOLA native module unloaded.");
-        return true;
-    }
+    bool disable() { clearHud(); unregisterModules(); return true; }
+    bool unload() { clearHud(); unregisterModules(); return true; }
 
 private:
-    ll::mod::NativeMod &mSelf;
+    ll::mod::NativeMod &self;
 
-    static void onModuleToggle(std::string_view moduleId, bool enabled) {
-        if (moduleId == kClientModule) {
-            gClientEnabled = enabled;
-        } else if (moduleId == kWatermarkModule) {
-            gWatermarkEnabled = enabled;
-        } else if (moduleId == kCrosshairModule) {
-            gCrosshairEnabled = enabled;
-        } else if (moduleId == kArrayListModule) {
-            gArrayListEnabled = enabled;
-        } else {
-            return;
-        }
+    static void onToggle(std::string_view id, bool enabled) {
+        const auto module = coreId(id);
+        if (module == UINT32_MAX) return;
+        yola_core_set_module_enabled(module, enabled ? 1 : 0);
         refreshHud();
     }
-
-    static void onConfigChanged(std::string_view moduleId,
-                                std::string_view key,
-                                std::string_view value) {
-        if (moduleId == kWatermarkModule && key == "text") {
-            {
-                std::lock_guard lock(gTextMutex);
-                gWatermarkText.assign(value.substr(0, 28));
-            }
-            refreshHud();
-            return;
-        }
-
-        if (moduleId != kCrosshairModule) {
-            return;
-        }
-
-        int parsed{};
-        if (key == "size" && parseInt(value, parsed)) {
-            gCrosshairSize = std::clamp(parsed, 4, 32);
-        } else if (key == "gap" && parseInt(value, parsed)) {
-            gCrosshairGap = std::clamp(parsed, 0, 24);
-        } else if (key == "color") {
-            std::uint32_t color{};
-            if (parseColor(value, color)) {
-                gCrosshairColor = color;
-            }
-        } else {
-            return;
-        }
-
+    static void onConfig(std::string_view id, std::string_view key, std::string_view value) {
+        const auto module = coreId(id);
+        if (module == UINT32_MAX || key.empty() || value.empty()) return;
+        yola_core_set_config(module,
+            reinterpret_cast<const std::uint8_t *>(key.data()), key.size(),
+            reinterpret_cast<const std::uint8_t *>(value.data()), value.size());
         refreshHud();
     }
-
     static void clearHud() {
-        clearModuleDrawCommands(kWatermarkModule);
-        clearModuleDrawCommands(kCrosshairModule);
-        clearModuleDrawCommands(kArrayListModule);
+        clearCommands(kWatermark); clearCommands(kCrosshair); clearCommands(kArrayList);
     }
-
     static void unregisterModules() {
-        pl::modmenu::unregisterModule(kClientModule);
-        pl::modmenu::unregisterModule(kWatermarkModule);
-        pl::modmenu::unregisterModule(kCrosshairModule);
-        pl::modmenu::unregisterModule(kArrayListModule);
+        pl::modmenu::unregisterModule(kClient);
+        pl::modmenu::unregisterModule(kWatermark);
+        pl::modmenu::unregisterModule(kCrosshair);
+        pl::modmenu::unregisterModule(kArrayList);
     }
 };
-
 } // namespace
 
 PL_REGISTER_MOD(YolaClient, YolaClient::YolaClient())
