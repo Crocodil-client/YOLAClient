@@ -58,11 +58,8 @@ internal object ElfDynamicDependencyParser {
             }
 
             val header = readBytes(input, 0L, ELF_HEADER_SIZE.toInt(), fileLength)
-            if (!Arm64ElfHeaderValidator.isElf64Aarch64(header.copyOfRange(0, 20))) {
-                throw IllegalArgumentException("Игровая библиотека не является ELF64 AArch64.")
-            }
-            if (u32(header, 20) != 1L) {
-                throw IllegalArgumentException("Неподдерживаемая версия ELF header.")
+            if (!Arm64ElfHeaderValidator.isElf64Aarch64(header)) {
+                throw IllegalArgumentException("Игровая библиотека не является корректной ELF64 AArch64 shared library.")
             }
 
             val programOffset = positiveLong(header, 32, "e_phoff")
