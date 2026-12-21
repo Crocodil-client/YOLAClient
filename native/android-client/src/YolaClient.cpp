@@ -312,8 +312,10 @@ private:
                                 std::string_view key,
                                 std::string_view value) {
         if (moduleId == kWatermarkModule && key == "text") {
-            std::lock_guard lock(gTextMutex);
-            gWatermarkText.assign(value.substr(0, 28));
+            {
+                std::lock_guard lock(gTextMutex);
+                gWatermarkText.assign(value.substr(0, 28));
+            }
             refreshHud();
             return;
         }
