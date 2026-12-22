@@ -121,7 +121,8 @@ internal object MinecraftRuntimePreflight {
         val rootLibraryExports = imported.gameLibraryExportedFunctionSymbols.toHashSet()
         val nativeMethodMatches = DexNativeMethodExportMatcher.match(
             dexHierarchy.nativeMethods,
-            rootLibraryExports
+            rootLibraryExports,
+            dexHierarchy.overloadedMethodKeys
         ).map { match ->
             val method = match.method
             "${method.ownerClassName}.${method.name}${method.signature} → ${match.exportedSymbol}"

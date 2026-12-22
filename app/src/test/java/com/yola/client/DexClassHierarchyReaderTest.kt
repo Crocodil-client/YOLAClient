@@ -218,18 +218,35 @@ class DexClassHierarchyReaderTest {
         val first = DexNativeMethod(owner, "nativeStart", listOf("I"), "V", 0x101L)
         val second = DexNativeMethod(owner, "nativeStart", listOf("Ljava/lang/String;"), "V", 0x101L)
 
+        val overloadedKey = setOf(owner to "nativeStart")
         val shortOnly = DexNativeMethodExportMatcher.match(
             listOf(first, second),
-            setOf(first.jniShortSymbol)
+            setOf(first.jniShortSymbol),
+            overloadedKey
         )
         assertTrue(shortOnly.isEmpty())
 
         val exactOverload = DexNativeMethodExportMatcher.match(
             listOf(first, second),
-            setOf(first.jniLongSymbol)
+            setOf(first.jniLongSymbol),
+            overloadedKey
         )
         assertEquals(1, exactOverload.size)
         assertEquals(first.jniLongSymbol, exactOverload.single().exportedSymbol)
+    }
+
+    @Test
+    fun requiresLongJniNameWhenNativeMethodIsOverloadedByNonNativeDeclaration() {
+        val owner = "Lcom/mojang/minecraftpe/MainActivity;"
+        val nativeMethod = DexNativeMethod(owner, "nativeStart", listOf("I"), "V", 0x101L)
+
+        val matches = DexNativeMethodExportMatcher.match(
+            listOf(nativeMethod),
+            setOf(nativeMethod.jniShortSymbol),
+            setOf(owner to "nativeStart")
+        )
+
+        assertTrue(matches.isEmpty())
     }
 
     @Test

@@ -33,7 +33,8 @@ internal data class DexNativeMethod(
 
 internal data class DexParsedFile(
     val classes: List<DexClassDefinition>,
-    val nativeMethods: List<DexNativeMethod>
+    val nativeMethods: List<DexNativeMethod>,
+    val overloadedMethodKeys: Set<Pair<String, String>> = emptySet()
 )
 
 internal data class DexJniExportMatch(
@@ -44,14 +45,11 @@ internal data class DexJniExportMatch(
 internal object DexNativeMethodExportMatcher {
     fun match(
         nativeMethods: List<DexNativeMethod>,
-        exportedSymbols: Set<String>
+        exportedSymbols: Set<String>,
+        overloadedMethodKeys: Set<Pair<String, String>> = emptySet()
     ): List<DexJniExportMatch> {
-        val overloadCounts = nativeMethods
-            .groupingBy { it.ownerDescriptor to it.name }
-            .eachCount()
-
         return nativeMethods.mapNotNull { method ->
-            val overloaded = (overloadCounts[method.ownerDescriptor to method.name] ?: 0) > 1
+            val overloaded = (method.ownerDescriptor to method.name) in overloadedMethodKeys
             val candidates = if (overloaded) {
                 listOf(method.jniLongSymbol)
             } else {
@@ -95,7 +93,8 @@ internal data class DexClassHierarchySnapshot(
     val superclasses: Map<String, String?>,
     val parsedDexFiles: Int,
     val diagnostics: List<String>,
-    val nativeMethods: List<DexNativeMethod> = emptyList()
+    val nativeMethods: List<DexNativeMethod> = emptyList(),
+    val overloadedMethodKeys: Set<Pair<String, String>> = emptySet()
 ) {
     fun inspectActivity(activityName: String): ActivitySuperclassReport {
         val currentActivity = toDescriptor(activityName)
@@ -214,6 +213,7 @@ internal object DexClassHierarchyReader {
         val definitions = linkedMapOf<String, String?>()
         val diagnostics = mutableListOf<String>()
         val nativeMethods = mutableListOf<DexNativeMethod>()
+        val overloadedMethodKeys = mutableSetOf<Pair<String, String>>()
         var dexCount = 0
         var dexEntriesSeen = 0
         var totalBytes = 0L
@@ -260,6 +260,7 @@ internal object DexClassHierarchyReader {
                         definitions[definition.descriptor] = definition.superclassDescriptor
                     }
                     nativeMethods += parsed.nativeMethods
+                    overloadedMethodKeys += parsed.overloadedMethodKeys
                     dexCount++
                 } catch (failure: Exception) {
                     diagnostics += "${entry.name}: ${failure.message ?: "не удалось разобрать DEX"}"
@@ -271,7 +272,8 @@ internal object DexClassHierarchyReader {
             superclasses = definitions,
             parsedDexFiles = dexCount,
             diagnostics = diagnostics,
-            nativeMethods = nativeMethods
+            nativeMethods = nativeMethods,
+            overloadedMethodKeys = overloadedMethodKeys
         )
     }
 
@@ -389,6 +391,7 @@ internal object DexClassHierarchyReader {
 
         val result = ArrayList<DexClassDefinition>(classCount.toInt())
         val nativeMethods = mutableListOf<DexNativeMethod>()
+        val overloadedMethodKeys = mutableSetOf<Pair<String, String>>()
         val seenClasses = HashSet<String>(classCount.toInt())
         repeat(classCount.toInt()) { index ->
             val itemOffset = classOffset.toInt() + index * CLASS_DEF_SIZE
@@ -411,7 +414,7 @@ internal object DexClassHierarchyReader {
             result += DexClassDefinition(descriptor, superclass)
 
             if (classDataOffset != 0L) {
-                nativeMethods += readClassNativeMethods(
+                val classMethods = readClassNativeMethods(
                     bytes = bytes,
                     classDataOffset = classDataOffset,
                     classIndex = classIndex.toInt(),
@@ -419,13 +422,20 @@ internal object DexClassHierarchyReader {
                     fieldCount = fieldCount,
                     methodIds = methodIds
                 )
+                nativeMethods += classMethods.nativeMethods
+                overloadedMethodKeys += classMethods.overloadedMethodKeys
                 require(nativeMethods.size <= MAX_NATIVE_METHODS) {
                     "DEX native-method count exceeds analysis limit $MAX_NATIVE_METHODS."
                 }
             }
         }
-        return DexParsedFile(result, nativeMethods)
+        return DexParsedFile(result, nativeMethods, overloadedMethodKeys)
     }
+
+    private data class DexClassDataMethods(
+        val nativeMethods: List<DexNativeMethod>,
+        val overloadedMethodKeys: Set<Pair<String, String>>
+    )
 
     private data class DexPrototype(
         val parameters: List<String>,
@@ -445,7 +455,7 @@ internal object DexClassHierarchyReader {
         ownerDescriptor: String,
         fieldCount: Long,
         methodIds: Array<DexMethodId>
-    ): List<DexNativeMethod> {
+    ): DexClassDataMethods {
         require(classDataOffset in HEADER_SIZE.toLong() until bytes.size.toLong()) {
             "class_data_off is out of bounds"
         }
@@ -491,6 +501,7 @@ internal object DexClassHierarchyReader {
         skipEncodedFields(instanceFieldCount)
 
         val result = mutableListOf<DexNativeMethod>()
+        val declaredMethodNames = mutableListOf<String>()
         val seenMethodIndices = HashSet<Long>()
         fun readEncodedMethods(count: Long) {
             var previousIndex = 0L
@@ -515,6 +526,7 @@ internal object DexClassHierarchyReader {
                 require(method.classIndex == classIndex) {
                     "encoded_method refers to a method owned by a different class"
                 }
+                declaredMethodNames += method.name
                 if ((accessFlags and ACC_NATIVE) != 0L) {
                     result += DexNativeMethod(
                         ownerDescriptor = ownerDescriptor,
@@ -529,7 +541,13 @@ internal object DexClassHierarchyReader {
         readEncodedMethods(directMethodCount)
         readEncodedMethods(virtualMethodCount)
         require(offset <= bytes.size) { "class_data_item extends beyond DEX file" }
-        return result
+        val overloadedKeys = declaredMethodNames
+            .groupingBy { it }
+            .eachCount()
+            .filterValues { it > 1 }
+            .keys
+            .mapTo(mutableSetOf()) { ownerDescriptor to it }
+        return DexClassDataMethods(result, overloadedKeys)
     }
 
     private fun readBounded(input: java.io.InputStream, limit: Long): ByteArray {
