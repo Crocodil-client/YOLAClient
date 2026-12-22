@@ -1,6 +1,6 @@
 # Android Bedrock host: verified boundary
 
-## Current state (YOLA 0.9.1)
+## Current state (YOLA 0.9.2)
 
 YOLA imports and verifies a user-provided single APK, extracts the ARM64 `.so` files into private storage, validates each ELF header and hash, and performs read-only inspection of the APK's DEX and manifest metadata.
 
@@ -18,10 +18,15 @@ The preflight reports:
 - candidate exported names such as `JNI_OnLoad`, `ANativeActivity_onCreate` and `Java_*`, as static evidence only;
 - separately lists global/weak `STT_FUNC` and `STT_GNU_IFUNC` entries with `SHN_UNDEF`, i.e. externally provided function names referenced by the root game library;
 - resolves Activity `android.app.lib_name` to the expected `lib<name>.so` file (or the documented default `libmain.so`) and verifies whether that file is present in the checked extracted ARM64 inventory;
+- reads Activity-level `android.app.func_name` and checks the selected native library for that explicit entrypoint; if absent, it uses `GameActivity_onCreate` for a detected GameActivity or `ANativeActivity_onCreate` for a detected NativeActivity;
 - compares those root imports with defined exports from the packaged libraries reachable through the root library's `DT_NEEDED` closure, showing candidate providers and imports without a packaged name match;
 - whether the imported signing identity matched the Minecraft package installed on the same device.
 
 It does **not** create a DEX class loader, define imported classes, instantiate an imported Activity, execute DEX code, load native libraries, call any ELF symbol, or start Minecraft. A method without a matching export in the root library is not necessarily unresolved: the game may use `RegisterNatives`, another packaged library, or a non-exported symbol. Malformed optional ELF symbol/hash metadata is shown as a diagnostic and does not block otherwise valid dependency inventory. The hierarchy check is static structural evidence only; a `GameActivity` superclass does not establish that a host can safely reuse the game Activity or native startup lifecycle.
+
+## Activity native entrypoint metadata
+
+YOLA reads `android.app.func_name` on each declared Activity. Android's GameActivity API documents `GameActivity_onCreate` as its default native entrypoint, while `NativeActivity` defaults to `ANativeActivity_onCreate`; both APIs allow `android.app.func_name` to override the default. YOLA compares the expected name with the exported functions in the library selected by `android.app.lib_name`. The comparison is static evidence only: an export match does not prove that the ABI, lifecycle or engine contract is compatible.
 
 ## Activity native-library metadata
 

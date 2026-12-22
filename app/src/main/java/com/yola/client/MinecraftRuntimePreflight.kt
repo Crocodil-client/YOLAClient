@@ -21,6 +21,10 @@ internal data class MinecraftPackagePreflight(
     val dexEntries: List<String>,
     val nativeLibraryName: String?,
     val nativeLibraryMetadata: List<String>,
+    val nativeFunctionMetadata: List<String>,
+    val nativeEntrypointFunctionName: String?,
+    val nativeEntrypointFunctionSource: String?,
+    val nativeEntrypointFunctionExported: Boolean?,
     val nativeActivityLibraryExpectedFileName: String?,
     val nativeActivityLibraryPackaged: Boolean?,
     val nativeActivityLibraryMetadataDiagnostic: String?,
@@ -53,6 +57,7 @@ internal data class MinecraftPackagePreflight(
 internal object MinecraftRuntimePreflight {
     private const val EXPECTED_PACKAGE = "com.mojang.minecraftpe"
     private const val GAME_ACTIVITY_LIBRARY_METADATA = "android.app.lib_name"
+    private const val NATIVE_ACTIVITY_FUNCTION_METADATA = "android.app.func_name"
     private const val MAX_DEX_ENTRIES = 128
     private const val MAX_ACTIVITY_NAMES = 128
 
@@ -120,8 +125,10 @@ internal object MinecraftRuntimePreflight {
                 diagnostics = listOf(failure.message ?: "Не удалось прочитать DEX-таблицы.")
             )
         }
-        val activitySuperclasses = activities.map { activityName ->
-            val report = dexHierarchy.inspectActivity(activityName)
+        val activityReports = activities.associateWith { activityName ->
+            dexHierarchy.inspectActivity(activityName)
+        }
+        val activitySuperclasses = activityReports.values.map { report ->
             "${report.kind}: ${report.chain.joinToString(" → ")}"
         }
         val rootLibraryExports = imported.gameLibraryExportedFunctionSymbols.toHashSet()
@@ -155,13 +162,48 @@ internal object MinecraftRuntimePreflight {
             }
         }.distinct()
 
-        // GameActivity examples place android.app.lib_name on the Activity component.
-        // A few packages may declare it at application scope; prefer the Activity value.
+        // Android's native Activity metadata belongs to the Activity component.
+        // Keep an Application-level lib_name only as the existing fallback.
         val nativeLibraryName = selectNativeLibraryName(nativeLibraryMetadata)
+        val nativeFunctionMetadata = packageInfo.activities.orEmpty().mapNotNull { activity ->
+            val functionName = runCatching {
+                activity.metaData
+                    ?.getString(NATIVE_ACTIVITY_FUNCTION_METADATA)
+                    ?.takeIf { it.isNotBlank() }
+            }.getOrNull() ?: return@mapNotNull null
+            val component = normalizeComponentName(packageName, activity.name)
+                ?: activity.name
+            "$component=$functionName"
+        }.distinct()
+        val nativeLibraryActivity = nativeLibraryMetadata
+            .firstOrNull { !it.startsWith("application=") }
+            ?.substringBefore('=')
+        val nativeFunctionActivity = nativeFunctionMetadata
+            .firstOrNull()
+            ?.substringBefore('=')
+        val nativeHostActivity = listOfNotNull(nativeLibraryActivity, nativeFunctionActivity)
+            .firstOrNull { it in activityReports }
+            ?: activities.firstOrNull {
+                val kind = activityReports[it]?.kind
+                kind == ActivitySuperclassReport.Kind.GAME_ACTIVITY ||
+                    kind == ActivitySuperclassReport.Kind.NATIVE_ACTIVITY
+            }
+            ?: activities.firstOrNull()
+        val declaredEntrypointName = nativeHostActivity?.let { activityName ->
+            nativeFunctionMetadata
+                .firstOrNull { it.substringBefore('=') == activityName }
+                ?.substringAfter('=', missingDelimiterValue = "")
+                ?.takeIf { it.isNotBlank() }
+        }
+        val nativeEntrypointResolution = AndroidNativeEntrypointResolver.resolve(
+            declaredFunctionName = declaredEntrypointName,
+            activitySuperclassKind = nativeHostActivity?.let { activityReports[it]?.kind }
+        )
         val packagedSymbolInspection = inspectPackagedSymbols(
             context,
             imported,
-            nativeLibraryName
+            nativeLibraryName,
+            nativeEntrypointResolution.functionName
         )
 
         val signerVerified = imported.signatureVerifiedAgainstInstalledGame
@@ -193,6 +235,10 @@ internal object MinecraftRuntimePreflight {
             dexEntries = dexEntries,
             nativeLibraryName = nativeLibraryName,
             nativeLibraryMetadata = nativeLibraryMetadata,
+            nativeFunctionMetadata = nativeFunctionMetadata,
+            nativeEntrypointFunctionName = nativeEntrypointResolution.functionName,
+            nativeEntrypointFunctionSource = nativeEntrypointResolution.source,
+            nativeEntrypointFunctionExported = packagedSymbolInspection.nativeEntrypointExported,
             nativeActivityLibraryExpectedFileName = packagedSymbolInspection.nativeLibraryResolution?.expectedFileName,
             nativeActivityLibraryPackaged = packagedSymbolInspection.nativeLibraryResolution?.isPackaged,
             nativeActivityLibraryMetadataDiagnostic = packagedSymbolInspection.nativeLibraryResolution?.diagnostic,
@@ -223,13 +269,15 @@ internal object MinecraftRuntimePreflight {
     private data class PackagedSymbolInspection(
         val report: ElfPackagedSymbolReport?,
         val diagnostics: List<String>,
-        val nativeLibraryResolution: AndroidNativeLibraryMetadataResolution?
+        val nativeLibraryResolution: AndroidNativeLibraryMetadataResolution?,
+        val nativeEntrypointExported: Boolean?
     )
 
     private fun inspectPackagedSymbols(
         context: Context,
         imported: ImportedMinecraftApk,
-        declaredLibraryName: String?
+        declaredLibraryName: String?,
+        expectedEntrypointName: String?
     ): PackagedSymbolInspection {
         val diagnostics = mutableListOf<String>()
         return try {
@@ -261,7 +309,10 @@ internal object MinecraftRuntimePreflight {
                 packagedLibraryFileNames = snapshot.libraries.mapTo(mutableSetOf()) { it.fileName }
             )
             val extractedByName = snapshot.libraries.associateBy { it.fileName }
-            val descriptions = loadOrder.map { fileName ->
+            val librariesToInspect = (loadOrder + listOfNotNull(
+                nativeLibraryResolution.expectedFileName?.takeIf { nativeLibraryResolution.isPackaged == true }
+            )).distinct()
+            val descriptions = librariesToInspect.map { fileName ->
                 require(fileName.matches(SAFE_NATIVE_LIBRARY_NAME)) {
                     "Недопустимое имя библиотеки в load order: $fileName"
                 }
@@ -309,7 +360,17 @@ internal object MinecraftRuntimePreflight {
                     libraries = descriptions
                 ),
                 diagnostics = diagnostics,
-                nativeLibraryResolution = nativeLibraryResolution
+                nativeLibraryResolution = nativeLibraryResolution,
+                nativeEntrypointExported = expectedEntrypointName?.let { entrypoint ->
+                    val provider = descriptions.firstOrNull {
+                        it.fileName == nativeLibraryResolution.expectedFileName
+                    }
+                    when {
+                        provider == null -> null
+                        provider.dynamicSymbolCount == null || provider.dynamicSymbolParseDiagnostic != null -> null
+                        else -> entrypoint in provider.exportedFunctionSymbols
+                    }
+                }
             )
         } catch (failure: Exception) {
             PackagedSymbolInspection(
@@ -317,12 +378,13 @@ internal object MinecraftRuntimePreflight {
                 diagnostics = listOf(
                     failure.message ?: "Не удалось сравнить ELF-символы packaged libraries."
                 ),
-                nativeLibraryResolution = null
+                nativeLibraryResolution = null,
+                nativeEntrypointExported = null
             )
         }
     }
 
-    private const val MAX_PACKAGED_SYMBOL_LIBRARIES = 128
+    private const val MAX_PACKAGED_SYMBOL_LIBRARIES = 256
     private val SAFE_NATIVE_LIBRARY_NAME = Regex("^[A-Za-z0-9_+.-]+\\.so$")
 
     internal fun selectNativeLibraryName(metadata: List<String>): String? {
@@ -357,6 +419,10 @@ internal object MinecraftRuntimePreflight {
         dexEntries = emptyList(),
         nativeLibraryName = null,
         nativeLibraryMetadata = emptyList(),
+        nativeFunctionMetadata = emptyList(),
+        nativeEntrypointFunctionName = null,
+        nativeEntrypointFunctionSource = null,
+        nativeEntrypointFunctionExported = null,
         nativeActivityLibraryExpectedFileName = null,
         nativeActivityLibraryPackaged = null,
         nativeActivityLibraryMetadataDiagnostic = null,

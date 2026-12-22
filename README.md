@@ -4,7 +4,7 @@ YOLA is a standalone Android launcher project for Minecraft Bedrock. Its longer-
 
 ## Current version
 
-- App version: **0.9.1** (versionCode 28)
+- App version: **0.9.2** (versionCode 29)
 - Android application ID: `com.yola.client`
 - Minimum Android version: Android 9 (API 28)
 - Compile / target SDK: 35
@@ -31,6 +31,7 @@ The launcher version shown in the UI is read from the generated Android `BuildCo
 - Separately lists externally bound ELF64 function imports (`STT_FUNC` / `STT_GNU_IFUNC` with `SHN_UNDEF`) from the root game library; these are symbol-level requirements only and are not claimed to be resolved by the Android device.
 - Compares root-library function imports with exports from the packaged libraries in the game's transitive `DT_NEEDED` dependency order, reporting possible providers and names not exported by packaged dependencies without asserting that the Android linker will resolve them.
 - Resolves `android.app.lib_name` using Android's documented `System.loadLibrary` basename convention (default `main`) and checks whether the corresponding `lib<name>.so` exists among the imported ARM64 libraries.
+- Reads Activity-level `android.app.func_name`; when absent, derives the documented `GameActivity_onCreate` or `ANativeActivity_onCreate` default from the DEX Activity superclass and checks whether that function is exported by the selected Activity library.
 - Reads DEX `method_ids`, `proto_ids` and `class_data_item` to identify `ACC_NATIVE` declarations, generate short/long JNI-mangled names, and compare those names with the root game library's exported symbols. Overloaded methods require the long signature form for a reported name match.
 - Loads the Rust core in the YOLA process to validate and persist module profiles.
 - Inspects imported APK DEX files, declared Android Activities, Application class and `android.app.lib_name` metadata without executing imported code or loading its native libraries.

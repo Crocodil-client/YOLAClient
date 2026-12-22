@@ -802,6 +802,32 @@ private fun YolaLauncherApp(
                                         )
                                     }
                                     Text(
+                                        "Native entrypoint: ${report.nativeEntrypointFunctionName ?: "не определён"}",
+                                        color = Muted,
+                                        fontSize = 11.sp,
+                                        lineHeight = 16.sp
+                                    )
+                                    Text(
+                                        "Источник entrypoint: ${report.nativeEntrypointFunctionSource ?: "не определён"}",
+                                        color = Muted,
+                                        fontSize = 11.sp,
+                                        lineHeight = 16.sp
+                                    )
+                                    Text(
+                                        "Экспорт в Activity .so: ${when (report.nativeEntrypointFunctionExported) { true -> "да"; false -> "нет"; null -> "не проверено" }}",
+                                        color = if (report.nativeEntrypointFunctionExported == false) Color(0xFFFFC2CE) else Muted,
+                                        fontSize = 11.sp,
+                                        lineHeight = 16.sp
+                                    )
+                                    report.nativeFunctionMetadata.take(3).forEach { entrypoint ->
+                                        Text(
+                                            "android.app.func_name: $entrypoint",
+                                            color = Muted,
+                                            fontSize = 11.sp,
+                                            lineHeight = 16.sp
+                                        )
+                                    }
+                                    Text(
                                         report.explanation,
                                         color = Muted,
                                         fontSize = 11.sp,
