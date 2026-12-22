@@ -14,8 +14,8 @@ android {
         applicationId = "com.yola.client"
         minSdk = 28
         targetSdk = 35
-        versionCode = 20
-        versionName = "0.8.3"
+        versionCode = 21
+        versionName = "0.8.4"
 
         ndk {
             abiFilters += nativeAbis

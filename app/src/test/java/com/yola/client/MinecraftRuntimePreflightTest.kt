@@ -6,6 +6,34 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MinecraftRuntimePreflightTest {
+
+    @Test
+    fun prefersActivityNativeLibraryMetadataOverApplicationFallback() {
+        assertEquals(
+            "minecraftpe",
+            MinecraftRuntimePreflight.selectNativeLibraryName(
+                listOf(
+                    "application=default",
+                    "com.mojang.minecraftpe.MainActivity=minecraftpe"
+                )
+            )
+        )
+        assertEquals(
+            "fallback",
+            MinecraftRuntimePreflight.selectNativeLibraryName(
+                listOf("application=fallback")
+            )
+        )
+        assertEquals(
+            null,
+            MinecraftRuntimePreflight.selectNativeLibraryName(emptyList())
+        )
+        assertEquals(
+            null,
+            MinecraftRuntimePreflight.selectNativeLibraryName(listOf("application="))
+        )
+    }
+
     @Test
     fun recognizesOnlyTopLevelDexFiles() {
         assertTrue(MinecraftRuntimePreflight.isDexEntryName("classes.dex"))

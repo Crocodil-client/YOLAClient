@@ -21,6 +21,7 @@ internal data class MinecraftPackagePreflight(
     val declaredActivities: List<String>,
     val dexEntries: List<String>,
     val nativeLibraryName: String?,
+    val nativeLibraryMetadata: List<String>,
     val signerMatchesInstalledGame: Boolean,
     val status: Status,
     val explanation: String
@@ -95,9 +96,29 @@ internal object MinecraftRuntimePreflight {
         val applicationClass = packageInfo.applicationInfo?.className
             ?.takeIf { it.isNotBlank() }
             ?.let { normalizeComponentName(packageName, it) }
-        val nativeLibraryName = runCatching {
-            packageInfo.applicationInfo?.metaData?.getString(GAME_ACTIVITY_LIBRARY_METADATA)
-        }.getOrNull()?.takeIf { it.isNotBlank() }
+        val nativeLibraryMetadata = buildList {
+            val applicationLibrary = runCatching {
+                packageInfo.applicationInfo?.metaData
+                    ?.getString(GAME_ACTIVITY_LIBRARY_METADATA)
+                    ?.takeIf { it.isNotBlank() }
+            }.getOrNull()
+            if (applicationLibrary != null) add("application=$applicationLibrary")
+
+            packageInfo.activities.orEmpty().forEach { activity ->
+                val libraryName = runCatching {
+                    activity.metaData
+                        ?.getString(GAME_ACTIVITY_LIBRARY_METADATA)
+                        ?.takeIf { it.isNotBlank() }
+                }.getOrNull() ?: return@forEach
+                val component = normalizeComponentName(packageName, activity.name)
+                    ?: activity.name
+                add("$component=$libraryName")
+            }
+        }.distinct()
+
+        // GameActivity examples place android.app.lib_name on the Activity component.
+        // A few packages may declare it at application scope; prefer the Activity value.
+        val nativeLibraryName = selectNativeLibraryName(nativeLibraryMetadata)
 
         val signerVerified = imported.signatureVerifiedAgainstInstalledGame
         val status: MinecraftPackagePreflight.Status
@@ -127,10 +148,23 @@ internal object MinecraftRuntimePreflight {
             declaredActivities = activities,
             dexEntries = dexEntries,
             nativeLibraryName = nativeLibraryName,
+            nativeLibraryMetadata = nativeLibraryMetadata,
             signerMatchesInstalledGame = signerVerified,
             status = status,
             explanation = explanation
         )
+    }
+
+    internal fun selectNativeLibraryName(metadata: List<String>): String? {
+        val activityValue = metadata
+            .firstOrNull { !it.startsWith("application=") }
+            ?.substringAfter('=', missingDelimiterValue = "")
+            ?.takeIf { it.isNotBlank() }
+        if (activityValue != null) return activityValue
+
+        return metadata.firstOrNull { it.startsWith("application=") }
+            ?.substringAfter('=', missingDelimiterValue = "")
+            ?.takeIf { it.isNotBlank() }
     }
 
     internal fun isDexEntryName(name: String): Boolean =
@@ -152,6 +186,7 @@ internal object MinecraftRuntimePreflight {
         declaredActivities = emptyList(),
         dexEntries = emptyList(),
         nativeLibraryName = null,
+        nativeLibraryMetadata = emptyList(),
         signerMatchesInstalledGame = false,
         status = MinecraftPackagePreflight.Status.INVALID_ARCHIVE,
         explanation = message

@@ -9,7 +9,7 @@ The preflight reports:
 - DEX entries such as `classes.dex` / `classes2.dex`;
 - the Application class, if declared;
 - the Activity classes declared in the archive manifest;
-- the `android.app.lib_name` metadata value, if present;
+- the `android.app.lib_name` metadata value from Activity-level declarations (preferred) or the Application metadata fallback;
 - whether the imported signing identity matched the Minecraft package installed on the same device.
 
 It does **not** create a DEX class loader, define imported classes, instantiate an imported Activity, execute DEX code, load native libraries, or start Minecraft.
@@ -20,7 +20,7 @@ These Android APIs solve different tasks:
 
 - [PackageManager.getPackageArchiveInfo](https://developer.android.com/reference/android/content/pm/PackageManager#getPackageArchiveInfo(java.lang.String,int)) parses package metadata from an APK archive.
 - [DexClassLoader](https://developer.android.com/reference/dalvik/system/DexClassLoader) loads classes from APK/JAR DEX files. It does not register the archive's manifest components with Android's package/component manager.
-- [GameActivity](https://developer.android.com/games/agdk/game-activity) is an Android Activity entry point for a game. Android launches the Activity declared by the host application's manifest; GameActivity also expects the native app glue and game code to be built/linked to its documented contract.
+- [GameActivity](https://developer.android.com/games/agdk/game-activity) is an Android Activity entry point for a game. Android launches the Activity declared by the host application's manifest; GameActivity also expects the native app glue and game code to be built/linked to its documented contract. Android's setup guide places `android.app.lib_name` in the Activity manifest component, which is why YOLA inspects Activity metadata as well as application metadata.
 - [Context.createPackageContext](https://developer.android.com/reference/android/content/Context#createPackageContext(java.lang.String,int)) creates a context for a package known to the system. It is not an API for registering an uninstalled APK as a package.
 
 Consequently, `DexClassLoader` plus a parsed manifest does not turn an uninstalled APK's `com.mojang.minecraftpe.MainActivity` into an Activity Android can launch inside YOLA. A generic public Android API for dynamically registering an arbitrary external APK's Activity was not found. I cannot confirm that the inspected Bedrock APK exposes a native startup ABI that a YOLA-owned Activity could call.

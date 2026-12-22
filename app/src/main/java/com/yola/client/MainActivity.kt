@@ -640,6 +640,12 @@ private fun YolaLauncherApp(
                                         fontSize = 11.sp
                                     )
                                     Text(
+                                        "Объявлен в: ${report.nativeLibraryMetadata.take(4).joinToString(", ").ifBlank { "метаданные не найдены" }}",
+                                        color = Muted,
+                                        fontSize = 11.sp,
+                                        lineHeight = 16.sp
+                                    )
+                                    Text(
                                         report.explanation,
                                         color = Muted,
                                         fontSize = 11.sp,
