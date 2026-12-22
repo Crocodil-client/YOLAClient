@@ -121,34 +121,36 @@ internal class YolaProfileStore(
         return null
     }
 
-    private fun restore(encoded: String): Boolean = try {
-        val root = JSONObject(encoded)
-        if (root.optInt("schema_version", -1) != 1) return false
-        val entries = root.optJSONArray("profiles") ?: return false
-        if (entries.length() !in 1..MAX_PROFILES) return false
+    private fun restore(encoded: String): Boolean {
+        return try {
+            val root = JSONObject(encoded)
+            if (root.optInt("schema_version", -1) != 1) return false
+            val entries = root.optJSONArray("profiles") ?: return false
+            if (entries.length() !in 1..MAX_PROFILES) return false
 
-        val restored = mutableListOf<YolaNamedProfile>()
-        val seenNames = mutableSetOf<String>()
-        for (index in 0 until entries.length()) {
-            val entry = entries.optJSONObject(index) ?: return false
-            val name = entry.optString("name", "").trim()
-            val profileJson = entry.optString("profile_json", "")
-            if (!YolaProfileNameValidator.isValid(name)) return false
-            if (!seenNames.add(name.lowercase())) return false
-            if (!isStructurallyValid(profileJson)) return false
-            if (YolaNativeBridge.isAvailable && YolaNativeBridge.validateProfile(profileJson) != "ok") {
-                return false
+            val restored = mutableListOf<YolaNamedProfile>()
+            val seenNames = mutableSetOf<String>()
+            for (index in 0 until entries.length()) {
+                val entry = entries.optJSONObject(index) ?: return false
+                val name = entry.optString("name", "").trim()
+                val profileJson = entry.optString("profile_json", "")
+                if (!YolaProfileNameValidator.isValid(name)) return false
+                if (!seenNames.add(name.lowercase())) return false
+                if (!isStructurallyValid(profileJson)) return false
+                if (YolaNativeBridge.isAvailable && YolaNativeBridge.validateProfile(profileJson) != "ok") {
+                    return false
+                }
+                restored += YolaNamedProfile(name, profileJson)
             }
-            restored += YolaNamedProfile(name, profileJson)
-        }
 
-        profiles.clear()
-        profiles.addAll(restored)
-        val requestedActive = root.optString("active_profile", "")
-        activeName = restored.firstOrNull { it.name == requestedActive }?.name ?: restored.first().name
-        true
-    } catch (_: Exception) {
-        false
+            profiles.clear()
+            profiles.addAll(restored)
+            val requestedActive = root.optString("active_profile", "")
+            activeName = restored.firstOrNull { it.name == requestedActive }?.name ?: restored.first().name
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun isStructurallyValid(profileJson: String): Boolean = try {
