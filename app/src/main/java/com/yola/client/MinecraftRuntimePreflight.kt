@@ -9,11 +9,10 @@ import java.security.MessageDigest
 import java.util.zip.ZipFile
 
 /**
- * Read-only inspection of an imported Bedrock APK.
+ * Read-only inspection of an imported Bedrock APK and its extracted ARM64 libraries.
  *
- * This deliberately inventories DEX/manifest metadata only. It never creates a
- * DexClassLoader, defines an imported class, loads a native library, or starts an
- * Activity from the archive.
+ * This inventories manifest/DEX/ELF metadata only. It never creates a DexClassLoader,
+ * defines an imported class, loads a native library, or starts an Activity from the archive.
  */
 internal data class MinecraftPackagePreflight(
     val packageName: String?,
@@ -32,6 +31,9 @@ internal data class MinecraftPackagePreflight(
     val nativeActivityEntryExported: Boolean,
     val nativeSymbolAnalysisDiagnostic: String?,
     val nativeImportedFunctionSymbols: List<String>,
+    val nativePackagedSymbolCandidates: List<String>,
+    val nativeImportsWithoutPackagedProvider: List<String>,
+    val nativePackagedSymbolAnalysisDiagnostic: String?,
     val signerMatchesInstalledGame: Boolean,
     val status: Status,
     val explanation: String
@@ -130,6 +132,7 @@ internal object MinecraftRuntimePreflight {
         }
         val jniOnLoadExported = "JNI_OnLoad" in rootLibraryExports
         val nativeActivityEntryExported = "ANativeActivity_onCreate" in rootLibraryExports
+        val packagedSymbolInspection = inspectPackagedSymbols(context, imported)
         val nativeLibraryMetadata = buildList {
             val applicationLibrary = runCatching {
                 packageInfo.applicationInfo?.metaData
@@ -193,11 +196,116 @@ internal object MinecraftRuntimePreflight {
             nativeActivityEntryExported = nativeActivityEntryExported,
             nativeSymbolAnalysisDiagnostic = imported.gameLibraryDynamicSymbolParseDiagnostic,
             nativeImportedFunctionSymbols = imported.gameLibraryImportedFunctionSymbols,
+            nativePackagedSymbolCandidates = packagedSymbolInspection.report?.candidates
+                ?.flatMap { candidate ->
+                    candidate.providerLibraries.map { provider -> "${candidate.symbol} ← $provider" }
+                }.orEmpty(),
+            nativeImportsWithoutPackagedProvider = packagedSymbolInspection.report
+                ?.importsWithoutPackagedProvider.orEmpty(),
+            nativePackagedSymbolAnalysisDiagnostic = packagedSymbolInspection.diagnostics
+                .takeIf { it.isNotEmpty() }?.joinToString("; "),
             signerMatchesInstalledGame = signerVerified,
             status = status,
             explanation = explanation
         )
     }
+
+    private data class PackagedSymbolInspection(
+        val report: ElfPackagedSymbolReport?,
+        val diagnostics: List<String>
+    )
+
+    private fun inspectPackagedSymbols(
+        context: Context,
+        imported: ImportedMinecraftApk
+    ): PackagedSymbolInspection {
+        val diagnostics = mutableListOf<String>()
+        return try {
+            val runtimeRoot = File(context.filesDir, "minecraft-runtime").canonicalFile
+            val nativeDirectory = File(imported.nativeLibraryDirectory).canonicalFile
+            require(nativeDirectory.parentFile == runtimeRoot && nativeDirectory.isDirectory) {
+                "Папка ARM64-библиотек находится вне приватного runtime-каталога YOLA."
+            }
+
+            val snapshot = MinecraftArm64LibraryExtractor.readSnapshot(
+                nativeDirectory,
+                imported.sha256
+            ) ?: throw IllegalArgumentException("Не найден манифест извлечённых ARM64-библиотек.")
+            require(MinecraftArm64LibraryExtractor.verifyIntegrity(snapshot)) {
+                "SHA-256 извлечённых ARM64-библиотек не совпадает с манифестом."
+            }
+
+            val loadOrder = imported.nativeLoadOrder
+            require(loadOrder.size in 1..MAX_PACKAGED_SYMBOL_LIBRARIES) {
+                "Некорректное число библиотек в dependency-first load order."
+            }
+            val rootLibrary = loadOrder.last()
+            require(rootLibrary == "libminecraftpe.so") {
+                "Последней библиотекой load order должна быть libminecraftpe.so."
+            }
+
+            val extractedByName = snapshot.libraries.associateBy { it.fileName }
+            val descriptions = loadOrder.map { fileName ->
+                require(fileName.matches(SAFE_NATIVE_LIBRARY_NAME)) {
+                    "Недопустимое имя библиотеки в load order: $fileName"
+                }
+                val record = extractedByName[fileName]
+                    ?: throw IllegalArgumentException("Библиотека $fileName отсутствует в проверенном манифесте.")
+                val libraryFile = File(nativeDirectory, fileName).canonicalFile
+                require(libraryFile.parentFile == nativeDirectory && libraryFile.isFile) {
+                    "Файл библиотеки $fileName находится вне каталога извлечения."
+                }
+                val dynamic = runCatching {
+                    ElfDynamicDependencyParser.parse(libraryFile)
+                }.getOrElse { failure ->
+                    diagnostics += "$fileName: ${failure.message ?: "не удалось прочитать ELF metadata"}"
+                    null
+                }
+
+                if (dynamic == null) {
+                    ElfLibraryDescription(
+                        fileName = fileName,
+                        soname = record.fileName,
+                        neededLibraries = emptyList()
+                    )
+                } else {
+                    if (dynamic.dynamicSymbolParseDiagnostic != null) {
+                        diagnostics += "$fileName: ${dynamic.dynamicSymbolParseDiagnostic}"
+                    } else if (dynamic.dynamicSymbolCount == null) {
+                        diagnostics += "$fileName: .dynsym hash metadata отсутствует; инвентаризация неполная"
+                    }
+                    ElfLibraryDescription(
+                        fileName = fileName,
+                        soname = dynamic.soname,
+                        neededLibraries = dynamic.neededLibraries,
+                        dynamicSymbolCount = dynamic.dynamicSymbolCount,
+                        exportedFunctionSymbols = dynamic.exportedFunctionSymbols,
+                        importedFunctionSymbols = dynamic.importedFunctionSymbols,
+                        dynamicSymbolParseDiagnostic = dynamic.dynamicSymbolParseDiagnostic
+                    )
+                }
+            }
+
+            PackagedSymbolInspection(
+                report = ElfPackagedSymbolResolver.resolve(
+                    rootLibrary = rootLibrary,
+                    dependencyFirstLoadOrder = loadOrder,
+                    libraries = descriptions
+                ),
+                diagnostics = diagnostics
+            )
+        } catch (failure: Exception) {
+            PackagedSymbolInspection(
+                report = null,
+                diagnostics = listOf(
+                    failure.message ?: "Не удалось сравнить ELF-символы packaged libraries."
+                )
+            )
+        }
+    }
+
+    private const val MAX_PACKAGED_SYMBOL_LIBRARIES = 128
+    private val SAFE_NATIVE_LIBRARY_NAME = Regex("^[A-Za-z0-9_+.-]+\\.so$")
 
     internal fun selectNativeLibraryName(metadata: List<String>): String? {
         val activityValue = metadata
@@ -241,6 +349,9 @@ internal object MinecraftRuntimePreflight {
         nativeActivityEntryExported = false,
         nativeSymbolAnalysisDiagnostic = null,
         nativeImportedFunctionSymbols = emptyList(),
+        nativePackagedSymbolCandidates = emptyList(),
+        nativeImportsWithoutPackagedProvider = emptyList(),
+        nativePackagedSymbolAnalysisDiagnostic = null,
         signerMatchesInstalledGame = false,
         status = MinecraftPackagePreflight.Status.INVALID_ARCHIVE,
         explanation = message

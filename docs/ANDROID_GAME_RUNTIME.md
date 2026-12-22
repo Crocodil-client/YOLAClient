@@ -1,6 +1,6 @@
 # Android Bedrock host: verified boundary
 
-## Current state (YOLA 0.8.9)
+## Current state (YOLA 0.9.0)
 
 YOLA imports and verifies a user-provided single APK, extracts the ARM64 `.so` files into private storage, validates each ELF header and hash, and performs read-only inspection of the APK's DEX and manifest metadata.
 
@@ -17,9 +17,14 @@ The preflight reports:
 - the ELF64 dynamic symbol count, externally visible function exports and undefined function imports from `.dynsym`, when SysV `DT_HASH` or GNU `DT_GNU_HASH` metadata is present;
 - candidate exported names such as `JNI_OnLoad`, `ANativeActivity_onCreate` and `Java_*`, as static evidence only;
 - separately lists global/weak `STT_FUNC` and `STT_GNU_IFUNC` entries with `SHN_UNDEF`, i.e. externally provided function names referenced by the root game library;
+- compares those root imports with defined exports from the packaged libraries reachable through the root library's `DT_NEEDED` closure, showing candidate providers and imports without a packaged name match;
 - whether the imported signing identity matched the Minecraft package installed on the same device.
 
 It does **not** create a DEX class loader, define imported classes, instantiate an imported Activity, execute DEX code, load native libraries, call any ELF symbol, or start Minecraft. A method without a matching export in the root library is not necessarily unresolved: the game may use `RegisterNatives`, another packaged library, or a non-exported symbol. Malformed optional ELF symbol/hash metadata is shown as a diagnostic and does not block otherwise valid dependency inventory. The hierarchy check is static structural evidence only; a `GameActivity` superclass does not establish that a host can safely reuse the game Activity or native startup lifecycle.
+
+## ELF symbol comparison limits
+
+The root library's undefined global/weak function names are compared only with exported function names found in packaged libraries in its transitive `DT_NEEDED` closure. These are candidates, not confirmed symbol bindings. ELF symbol-version metadata, Android linker namespaces, interposition and system-library exports are not evaluated. An import not matched inside the APK may be an Android platform API or an optional weak symbol; it is not automatically a missing dependency.
 
 ## Static DEX analysis limits
 

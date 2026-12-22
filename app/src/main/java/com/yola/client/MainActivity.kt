@@ -701,6 +701,42 @@ private fun YolaLauncherApp(
                                         )
                                     }
                                     Text(
+                                        "Кандидатные совпадения с экспортами других .so: ${report.nativePackagedSymbolCandidates.size}",
+                                        color = Muted,
+                                        fontSize = 11.sp,
+                                        lineHeight = 16.sp
+                                    )
+                                    report.nativePackagedSymbolCandidates.take(6).forEach { candidate ->
+                                        Text(
+                                            "Поставщик-кандидат: $candidate",
+                                            color = Muted,
+                                            fontSize = 11.sp,
+                                            lineHeight = 16.sp
+                                        )
+                                    }
+                                    Text(
+                                        "Без совпадения в packaged .so: ${report.nativeImportsWithoutPackagedProvider.size} (возможны Android system libraries или weak imports)",
+                                        color = Muted,
+                                        fontSize = 11.sp,
+                                        lineHeight = 16.sp
+                                    )
+                                    report.nativeImportsWithoutPackagedProvider.take(6).forEach { symbol ->
+                                        Text(
+                                            "Не найдено среди APK-библиотек: $symbol",
+                                            color = Muted,
+                                            fontSize = 11.sp,
+                                            lineHeight = 16.sp
+                                        )
+                                    }
+                                    report.nativePackagedSymbolAnalysisDiagnostic?.let { diagnostic ->
+                                        Text(
+                                            "Проверка packaged symbols неполная: $diagnostic",
+                                            color = Color(0xFFFFC2CE),
+                                            fontSize = 11.sp,
+                                            lineHeight = 16.sp
+                                        )
+                                    }
+                                    Text(
                                         "Без совпадения имени в корневой .so: ${report.nativeMethodsWithoutRootExport} (возможны RegisterNatives или другая библиотека)",
                                         color = Muted,
                                         fontSize = 11.sp,

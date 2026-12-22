@@ -16,7 +16,7 @@ internal data class ElfDynamicDependencies(
 )
 
 /**
- * Reads DT_NEEDED/DT_SONAME from an ELF64 little-endian AArch64 shared object.
+ * Reads DT_NEEDED/DT_SONAME and selected defined/undefined dynamic function symbols from an ELF64 little-endian AArch64 shared object.
  *
  * It only inspects metadata. It does not resolve symbols, load code, bypass linker checks,
  * or establish that a library is compatible with the Minecraft build.
@@ -199,8 +199,8 @@ internal object ElfDynamicDependencyParser {
     }
 
     /**
-     * Counts .dynsym entries through the ELF hash table and returns externally visible,
-     * defined function/IFUNC names. Symbol names are evidence for static inspection only;
+     * Counts .dynsym entries through the ELF hash table and separates defined exports from
+     * undefined function/IFUNC imports. Symbol names are evidence for static inspection only;
      * they are not called and do not prove a compatible game startup contract.
      */
     private fun readExportedFunctionSymbols(

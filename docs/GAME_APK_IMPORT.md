@@ -2,7 +2,7 @@
 
 ## What is implemented
 
-YOLA 0.8.9 adds a read-only runtime preflight. It enumerates DEX entries, declared Activities, the Application class and `android.app.lib_name` metadata, then statically reads DEX 035–040 class definitions to trace each declared Activity's superclass chain. It can identify standard `GameActivity`, `NativeActivity` and ordinary `Activity` ancestry. The scanner has bounded archive/DEX limits and reports unsupported DEX versions. It verifies the APK path and SHA-256 again, and it keeps execution disabled. This is an archive inventory, not an Android Activity host or an in-game client.
+YOLA 0.9.0 adds a read-only runtime preflight. It enumerates DEX entries, declared Activities, the Application class and `android.app.lib_name` metadata, then statically reads DEX 035–040 class definitions to trace each declared Activity's superclass chain. It can identify standard `GameActivity`, `NativeActivity` and ordinary `Activity` ancestry. The scanner has bounded archive/DEX limits and reports unsupported DEX versions. It verifies the APK path and SHA-256 again, and it keeps execution disabled. This is an archive inventory, not an Android Activity host or an in-game client.
 
 YOLA 0.7.0 adds a single-APK import flow for a user-provided Minecraft Bedrock package.
 
@@ -39,12 +39,17 @@ The importer:
 - parses each extracted ELF64 dynamic table, records `DT_SONAME`/`DT_NEEDED`, and builds a dependency-first order for the packaged libraries reachable from `libminecraftpe.so`;
 - reads the ELF64 `.dynsym` export table using SysV `DT_HASH` or GNU `DT_GNU_HASH`, filters defined globally/weakly visible function symbols and lists native entrypoint candidates without calling them; malformed optional symbol metadata is reported separately and does not block an otherwise valid dependency inventory;
 - separately inventories globally/weakly bound function/IFUNC names marked `SHN_UNDEF` in the root library's `.dynsym`, so externally resolved function requirements can be reviewed without loading the library;
+- compares root-library imports with exports from other libraries in its packaged `DT_NEEDED` dependency closure and reports candidate provider files plus names not matched inside the APK; this is a static name match, not a linker-resolution guarantee;
 - parses DEX method/prototype tables and encoded class data to list methods flagged `ACC_NATIVE`, computes JNI short/long names (including overload signatures), and compares them against the root game's exported function names;
 - reports exact native-method name matches and `JNI_OnLoad` / `ANativeActivity_onCreate` exports; no symbols are called, and no-match results do not rule out dynamic JNI registration or a method implemented in another shared library;
 - lists dependencies not bundled in the APK separately; the current Android device's system-library availability is not guessed;
 - restores the imported APK metadata when YOLA is reopened.
 
 No broad storage permission is requested. The copy operation runs on a background executor so a large APK does not block the launcher UI.
+
+## Static ELF comparison limits
+
+The packaged symbol report does not parse ELF symbol version tables, model linker namespaces or symbol interposition, or inspect exports supplied by the Android system image. A name match is only a candidate provider; a name without a packaged match may be supplied by Android or be a weak import. No native library is loaded during this analysis.
 
 ## Current limits
 
