@@ -14,9 +14,10 @@ import java.util.Locale
 /**
  * Imports a user-provided Bedrock APK into YOLA's private storage.
  *
- * This validates and stores the APK. When an installed Minecraft package is available,
- * its Android signing identity is used as a local trust anchor. This does not prove
- * licensing or compare against an externally pinned Microsoft signing certificate.
+ * This validates and stores the APK for read-only inspection. When an installed Minecraft
+ * package is available, its Android signing identity is compared as a local trust signal.
+ * A mismatch does not block static import; it leaves the package unverified. This does not
+ * prove licensing or compare against an externally pinned Microsoft signing certificate.
  * The importer does not install, launch, patch, or load the game into YOLA.
  */
 data class ImportedMinecraftApk(
@@ -99,9 +100,10 @@ object MinecraftApkImporter {
             ?.signingInfo
             ?.toYolaSigningIdentity()
         val installedSigningIdentity = readInstalledSigningIdentity(context.packageManager)
-        val signatureVerified = installedSigningIdentity != null &&
-            apkSigningIdentity != null &&
-            MinecraftSigningIdentityMatcher.matches(installedSigningIdentity, apkSigningIdentity)
+        val signatureVerified = MinecraftSigningIdentityMatcher.matches(
+            installedSigningIdentity,
+            apkSigningIdentity
+        )
 
         return ImportedMinecraftApk(
             versionName = versionName,
@@ -190,18 +192,8 @@ object MinecraftApkImporter {
 
             val apkSigningIdentity = packageInfo.signingInfo?.toYolaSigningIdentity()
             val installedSigningIdentity = readInstalledSigningIdentity(context.packageManager)
-            if (installedSigningIdentity != null) {
-                if (apkSigningIdentity == null ||
-                    !MinecraftSigningIdentityMatcher.matches(
-                        installedSigningIdentity,
-                        apkSigningIdentity
-                    )
-                ) {
-                    throw IllegalArgumentException(
-                        "Подпись импортируемого APK не совпадает с установленным Minecraft. Файл отклонён."
-                    )
-                }
-            }
+            // Signature mismatch does not prevent a read-only import. The preflight
+            // marks this APK unverified, and unverified packages cannot be executed.
 
             val versionName = packageInfo.versionName?.takeIf { it.isNotBlank() } ?: "unknown"
             val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -210,6 +202,10 @@ object MinecraftApkImporter {
                 packageInfo.versionCode.toLong()
             }
             val buildVersion = MinecraftBuildVersionResolver.resolve(versionName, versionCode)
+            val signatureVerified = MinecraftSigningIdentityMatcher.matches(
+                installedSigningIdentity,
+                apkSigningIdentity
+            )
             val apkSha256 = toHex(apkDigest.digest())
             val nativeRoot = File(context.filesDir, "minecraft-runtime")
             val nativeDirectory = File(nativeRoot, apkSha256.take(16))
@@ -277,8 +273,7 @@ object MinecraftApkImporter {
                 signerSha256 = apkSigningIdentity?.currentSigners
                     ?.sorted()
                     ?.joinToString(","),
-                signatureVerifiedAgainstInstalledGame =
-                    installedSigningIdentity != null && apkSigningIdentity != null,
+                signatureVerifiedAgainstInstalledGame = signatureVerified,
                 filePath = destination.canonicalPath
             )
 

@@ -54,6 +54,13 @@ class MinecraftSigningIdentityMatcherTest {
         assertFalse(MinecraftSigningIdentityMatcher.matches(installed, missing))
     }
 
+    @Test
+    fun rejectsMissingInstalledOrImportedIdentity() {
+        val available = identity("official", setOf("official"))
+        assertFalse(MinecraftSigningIdentityMatcher.matches(null, available))
+        assertFalse(MinecraftSigningIdentityMatcher.matches(available, null))
+    }
+
     private fun identity(current: String, history: Set<String>) = YolaSigningIdentity(
         currentSigners = if (current.isEmpty()) emptySet() else setOf(current),
         certificateHistory = history,

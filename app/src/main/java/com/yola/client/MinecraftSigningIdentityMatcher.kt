@@ -7,10 +7,12 @@ package com.yola.client
  */
 internal object MinecraftSigningIdentityMatcher {
     fun matches(
-        installed: YolaSigningIdentity,
-        imported: YolaSigningIdentity
+        installed: YolaSigningIdentity?,
+        imported: YolaSigningIdentity?
     ): Boolean {
-        if (installed.currentSigners.isEmpty() || imported.currentSigners.isEmpty()) {
+        if (installed == null || imported == null ||
+            installed.currentSigners.isEmpty() || imported.currentSigners.isEmpty()
+        ) {
             return false
         }
 

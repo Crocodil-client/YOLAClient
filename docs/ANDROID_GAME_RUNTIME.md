@@ -1,6 +1,6 @@
 # Android Bedrock host: verified boundary
 
-## Current state (YOLA 0.9.3)
+## Current state (YOLA 0.9.4)
 
 YOLA imports and verifies a user-provided single APK, extracts the ARM64 `.so` files into private storage, validates each ELF header and hash, and performs read-only inspection of the APK's DEX and manifest metadata.
 
@@ -21,7 +21,7 @@ The preflight reports:
 - selects a native Activity using the DEX superclass chain and its component-level metadata; when multiple candidates cannot be disambiguated it reports that state rather than taking the first PackageManager result;
 - reads that selected component's `android.app.func_name` / `android.app.lib_name`, applies only the documented GameActivity/NativeActivity default entrypoint, and checks the selected library's export table;
 - compares those root imports with defined exports from the packaged libraries reachable through the root library's `DT_NEEDED` closure, showing candidate providers and imports without a packaged name match;
-- whether the imported signing identity matched the Minecraft package installed on the same device.
+- whether the imported signing identity matched the Minecraft package installed on the same device; a mismatch does not block static inspection, but the APK remains unverified.
 
 It does **not** create a DEX class loader, define imported classes, instantiate an imported Activity, execute DEX code, load native libraries, call any ELF symbol, or start Minecraft. A method without a matching export in the root library is not necessarily unresolved: the game may use `RegisterNatives`, another packaged library, or a non-exported symbol. Malformed optional ELF symbol/hash metadata is shown as a diagnostic and does not block otherwise valid dependency inventory. The hierarchy check is static structural evidence only; a `GameActivity` superclass does not establish that a host can safely reuse the game Activity or native startup lifecycle.
 
