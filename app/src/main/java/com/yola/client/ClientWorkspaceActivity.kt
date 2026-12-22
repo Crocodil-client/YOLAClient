@@ -1,5 +1,8 @@
 package com.yola.client
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.SharedPreferences
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -7,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -51,6 +55,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
@@ -74,13 +79,45 @@ private data class WorkspaceModule(
     val enabled: Boolean
 )
 
+private fun readWorkspaceModules(profileJson: String?): List<WorkspaceModule> {
+    if (!YolaNativeBridge.isAvailable) return emptyList()
+
+    return try {
+        val enabledIds = mutableSetOf<String>()
+        if (!profileJson.isNullOrBlank() && YolaNativeBridge.validateProfile(profileJson) == "ok") {
+            val savedModules = JSONObject(profileJson).getJSONArray("modules")
+            for (index in 0 until savedModules.length()) {
+                val item = savedModules.getJSONObject(index)
+                if (item.optBoolean("enabled", false)) enabledIds += item.getString("id")
+            }
+        }
+
+        val catalog = JSONObject(YolaNativeBridge.moduleCatalog()).getJSONArray("modules")
+        (0 until catalog.length()).map { index ->
+            val item = catalog.getJSONObject(index)
+            val id = item.getString("id")
+            WorkspaceModule(
+                id = id,
+                title = item.getString("title"),
+                category = item.getString("category"),
+                description = item.getString("description"),
+                enabled = id in enabledIds
+            )
+        }
+    } catch (_: Exception) {
+        emptyList()
+    }
+}
+
 class ClientWorkspaceActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         val modulePreferences = getSharedPreferences("yola_module_profile", MODE_PRIVATE)
         val layoutPreferences = getSharedPreferences("yola_hud_layout", MODE_PRIVATE)
-        val initialModules = readWorkspaceModules(modulePreferences.getString("profile_json", null))
+        val previewPreferences = getSharedPreferences("yola_preview_settings", MODE_PRIVATE)
+        val profileStore = YolaProfileStore(modulePreferences)
+        val initialModules = readWorkspaceModules(profileStore.activeProfileJson())
 
         setContent {
             MaterialTheme(
@@ -93,41 +130,12 @@ class ClientWorkspaceActivity : ComponentActivity() {
             ) {
                 ClientWorkspaceScreen(
                     initialModules = initialModules,
-                    modulePreferences = modulePreferences,
+                    profileStore = profileStore,
                     layoutPreferences = layoutPreferences,
+                    previewPreferences = previewPreferences,
                     onBack = { finish() }
                 )
             }
-        }
-    }
-
-    private fun readWorkspaceModules(profileJson: String?): List<WorkspaceModule> {
-        if (!YolaNativeBridge.isAvailable) return emptyList()
-
-        return try {
-            val enabledIds = mutableSetOf<String>()
-            if (!profileJson.isNullOrBlank() && YolaNativeBridge.validateProfile(profileJson) == "ok") {
-                val savedModules = JSONObject(profileJson).getJSONArray("modules")
-                for (index in 0 until savedModules.length()) {
-                    val item = savedModules.getJSONObject(index)
-                    if (item.optBoolean("enabled", false)) enabledIds += item.getString("id")
-                }
-            }
-
-            val catalog = JSONObject(YolaNativeBridge.moduleCatalog()).getJSONArray("modules")
-            (0 until catalog.length()).map { index ->
-                val item = catalog.getJSONObject(index)
-                val id = item.getString("id")
-                WorkspaceModule(
-                    id = id,
-                    title = item.getString("title"),
-                    category = item.getString("category"),
-                    description = item.getString("description"),
-                    enabled = id in enabledIds
-                )
-            }
-        } catch (_: Exception) {
-            emptyList()
         }
     }
 }
@@ -135,18 +143,37 @@ class ClientWorkspaceActivity : ComponentActivity() {
 @Composable
 private fun ClientWorkspaceScreen(
     initialModules: List<WorkspaceModule>,
-    modulePreferences: SharedPreferences,
+    profileStore: YolaProfileStore,
     layoutPreferences: SharedPreferences,
+    previewPreferences: SharedPreferences,
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
     var modules by remember { mutableStateOf(initialModules) }
     var activeTab by remember { mutableStateOf("ClickGUI") }
     var selectedCategory by remember { mutableStateOf("Все") }
     var search by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var layoutResetToken by remember { mutableIntStateOf(0) }
+    var profileNames by remember { mutableStateOf(profileStore.profileNames()) }
+    var activeProfileName by remember { mutableStateOf(profileStore.activeProfileName()) }
+    var newProfileName by remember { mutableStateOf("PvP") }
+    var importProfileName by remember { mutableStateOf("Imported") }
+    var importProfileJson by remember { mutableStateOf("") }
+    var showImportProfile by remember { mutableStateOf(false) }
     var crosshairSize by remember {
-        mutableFloatStateOf(layoutPreferences.getFloat("crosshair_size", 18f).coerceIn(8f, 36f))
+        mutableFloatStateOf(
+            layoutPreferences.getFloat(
+                "crosshair_size",
+                previewPreferences.getFloat("crosshair_size", 18f)
+            ).coerceIn(8f, 36f)
+        )
+    }
+
+    fun refreshProfileState() {
+        profileNames = profileStore.profileNames()
+        activeProfileName = profileStore.activeProfileName()
+        modules = readWorkspaceModules(profileStore.activeProfileJson())
     }
 
     fun saveModules(updated: List<WorkspaceModule>) {
@@ -156,8 +183,7 @@ private fun ClientWorkspaceScreen(
         }
 
         val previousSettings = try {
-            val previous = modulePreferences.getString("profile_json", null)
-            if (previous.isNullOrBlank()) JSONObject() else JSONObject(previous)
+            JSONObject(profileStore.activeProfileJson())
         } catch (_: Exception) {
             JSONObject()
         }
@@ -181,15 +207,14 @@ private fun ClientWorkspaceScreen(
             })
         }.toString()
 
-        val validation = YolaNativeBridge.validateProfile(profile)
-        if (validation != "ok") {
-            message = "Rust отклонил профиль: $validation"
+        val validation = profileStore.updateActiveProfile(profile)
+        if (validation != null) {
+            message = "Rust отклонил профиль: " + validation
             return
         }
 
-        modulePreferences.edit().putString("profile_json", profile).apply()
         modules = updated
-        message = "Профиль проверен Rust и сохранён."
+        message = "Профиль «" + activeProfileName + "» проверен Rust и сохранён."
     }
 
     val visibleModules = modules.filter { module ->
@@ -214,6 +239,141 @@ private fun ClientWorkspaceScreen(
                 TextButton(onClick = onBack) { Text("НАЗАД", color = Color.White) }
             }
 
+            Card(
+                Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = WorkspacePanel),
+                shape = RoundedCornerShape(18.dp)
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("ПРОФИЛИ КЛИЕНТА", color = WorkspaceAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text("Активен: " + activeProfileName, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Text(profileNames.size.toString() + "/8", color = WorkspaceMuted, fontSize = 11.sp)
+                    }
+
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        profileNames.forEach { name ->
+                            Button(
+                                onClick = {
+                                    if (profileStore.selectProfile(name)) {
+                                        refreshProfileState()
+                                        message = "Загружен профиль «" + name + "»."
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (name == activeProfileName) WorkspaceAccent else Color(0xFF302640)
+                                )
+                            ) {
+                                Text(name, color = Color.White, fontSize = 11.sp)
+                            }
+                        }
+                    }
+
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = newProfileName,
+                            onValueChange = { newProfileName = it },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                            label = { Text("Новый профиль") }
+                        )
+                        Button(
+                            onClick = {
+                                val result = profileStore.createProfile(newProfileName)
+                                if (result == null) {
+                                    newProfileName = ""
+                                    refreshProfileState()
+                                    message = "Создан профиль «" + activeProfileName + "» из текущих настроек."
+                                } else {
+                                    message = "Не удалось создать профиль: " + result
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = WorkspaceAccent)
+                        ) {
+                            Text("СОЗДАТЬ", color = Color.White, fontSize = 10.sp)
+                        }
+                    }
+
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                if (clipboard == null) {
+                                    message = "Буфер обмена недоступен."
+                                } else {
+                                    clipboard.setPrimaryClip(
+                                        ClipData.newPlainText("YOLA profile", profileStore.exportActiveProfile())
+                                    )
+                                    message = "JSON профиля скопирован в буфер обмена."
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("ЭКСПОРТ JSON", fontSize = 10.sp) }
+
+                        OutlinedButton(
+                            onClick = { showImportProfile = !showImportProfile },
+                            modifier = Modifier.weight(1f)
+                        ) { Text(if (showImportProfile) "СКРЫТЬ ИМПОРТ" else "ИМПОРТ JSON", fontSize = 10.sp) }
+
+                        OutlinedButton(
+                            onClick = {
+                                if (profileStore.deleteActiveProfile()) {
+                                    refreshProfileState()
+                                    message = "Профиль удалён. Активен «" + activeProfileName + "»."
+                                } else {
+                                    message = "Нельзя удалить последний профиль."
+                                }
+                            },
+                            enabled = profileNames.size > 1,
+                            modifier = Modifier.weight(1f)
+                        ) { Text("УДАЛИТЬ", fontSize = 10.sp) }
+                    }
+
+                    if (showImportProfile) {
+                        OutlinedTextField(
+                            value = importProfileName,
+                            onValueChange = { importProfileName = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            label = { Text("Имя импортируемого профиля") }
+                        )
+                        OutlinedTextField(
+                            value = importProfileJson,
+                            onValueChange = { importProfileJson = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            minLines = 3,
+                            label = { Text("Вставь JSON профиля") }
+                        )
+                        Button(
+                            onClick = {
+                                val result = profileStore.importProfile(importProfileName, importProfileJson)
+                                if (result == null) {
+                                    importProfileJson = ""
+                                    showImportProfile = false
+                                    refreshProfileState()
+                                    message = "Профиль «" + activeProfileName + "» импортирован и проверен Rust."
+                                } else {
+                                    message = "Импорт отклонён: " + result
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = WorkspaceAccent)
+                        ) {
+                            Text("ПРОВЕРИТЬ И ИМПОРТИРОВАТЬ", color = Color.White)
+                        }
+                    }
+                }
+            }
+
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 WorkspaceTab("ClickGUI", activeTab == "ClickGUI", Modifier.weight(1f)) { activeTab = "ClickGUI" }
                 WorkspaceTab("HUD Editor", activeTab == "HUD Editor", Modifier.weight(1f)) { activeTab = "HUD Editor" }
@@ -229,7 +389,7 @@ private fun ClientWorkspaceScreen(
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text("MODULE MANAGER", color = WorkspaceAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                Text("${modules.count { it.enabled }} / ${modules.size} включено", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                Text(modules.count { it.enabled }.toString() + " / " + modules.size + " включено", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                             }
                             Text("v1", color = WorkspaceMuted, fontSize = 11.sp)
                         }
@@ -319,19 +479,21 @@ private fun ClientWorkspaceScreen(
                             lineHeight = 16.sp
                         )
                         HudEditorCanvas(modules, layoutPreferences, layoutResetToken, crosshairSize)
-                        Text("Размер прицела: ${crosshairSize.roundToInt()} dp", color = Color.White, fontSize = 12.sp)
+                        Text("Размер прицела: " + crosshairSize.roundToInt() + " dp", color = Color.White, fontSize = 12.sp)
                         Slider(
                             value = crosshairSize,
                             onValueChange = {
                                 crosshairSize = it
                                 layoutPreferences.edit().putFloat("crosshair_size", it).apply()
+                                previewPreferences.edit().putFloat("crosshair_size", it).apply()
                             },
                             valueRange = 8f..36f
                         )
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
                                 onClick = {
-                                    layoutPreferences.edit().clear().apply()
+                                    layoutPreferences.edit().clear().putFloat("crosshair_size", 18f).apply()
+                                    previewPreferences.edit().putFloat("crosshair_size", 18f).apply()
                                     crosshairSize = 18f
                                     layoutResetToken += 1
                                     message = "Раскладка HUD сброшена."
@@ -483,8 +645,8 @@ private fun DraggableHudChip(
     prefs: SharedPreferences,
     resetToken: Int
 ) {
-    var x by remember(id, resetToken) { mutableFloatStateOf(prefs.getFloat("hud_${id}_x", defaultX).coerceIn(0f, 0.78f)) }
-    var y by remember(id, resetToken) { mutableFloatStateOf(prefs.getFloat("hud_${id}_y", defaultY).coerceIn(0f, 0.86f)) }
+    var x by remember(id, resetToken) { mutableFloatStateOf(prefs.getFloat("hud_" + id + "_x", defaultX).coerceIn(0f, 0.78f)) }
+    var y by remember(id, resetToken) { mutableFloatStateOf(prefs.getFloat("hud_" + id + "_y", defaultY).coerceIn(0f, 0.86f)) }
     val latestX by rememberUpdatedState(x)
     val latestY by rememberUpdatedState(y)
 
@@ -501,8 +663,8 @@ private fun DraggableHudChip(
                     x = nextX
                     y = nextY
                     prefs.edit()
-                        .putFloat("hud_${id}_x", nextX)
-                        .putFloat("hud_${id}_y", nextY)
+                        .putFloat("hud_" + id + "_x", nextX)
+                        .putFloat("hud_" + id + "_y", nextY)
                         .apply()
                 }
             }
