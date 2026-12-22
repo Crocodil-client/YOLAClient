@@ -229,6 +229,7 @@ object MinecraftApkImporter {
                     neededLibraries = dynamic.neededLibraries,
                     dynamicSymbolCount = dynamic.dynamicSymbolCount,
                     exportedFunctionSymbols = dynamic.exportedFunctionSymbols,
+                    importedFunctionSymbols = dynamic.importedFunctionSymbols,
                     dynamicSymbolParseDiagnostic = dynamic.dynamicSymbolParseDiagnostic
                 )
             }

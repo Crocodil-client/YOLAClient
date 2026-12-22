@@ -2,7 +2,7 @@
 
 ## What is implemented
 
-YOLA 0.9.4 improves the read-only runtime preflight by selecting a native Activity from DEX superclass evidence and component metadata, reporting ambiguity instead of guessing from PackageManager order. The preflight enumerates DEX entries, declared Activities, the Application class and `android.app.lib_name` metadata, then statically reads DEX 035–040 class definitions to trace Activity superclass chains. It verifies the APK path and SHA-256 again, and it keeps execution disabled. This is an archive inventory, not an Android Activity host or an in-game client.
+YOLA 0.9.5 improves the read-only runtime preflight by selecting a native Activity from DEX superclass evidence and component metadata, reporting ambiguity instead of guessing from PackageManager order. The preflight enumerates DEX entries, declared Activities, the Application class and `android.app.lib_name` metadata, then statically reads DEX 035–040 class definitions to trace Activity superclass chains. It verifies the APK path and SHA-256 again, and it keeps execution disabled. This is an archive inventory, not an Android Activity host or an in-game client.
 
 YOLA 0.7.0 adds a single-APK import flow for a user-provided Minecraft Bedrock package.
 
