@@ -26,17 +26,17 @@ internal data class DexClassHierarchySnapshot(
             when (current) {
                 GAME_ACTIVITY_DESCRIPTOR -> return ActivitySuperclassReport(
                     activityName,
-                    chain + GAME_ACTIVITY_NAME,
+                    chain,
                     ActivitySuperclassReport.Kind.GAME_ACTIVITY
                 )
                 NATIVE_ACTIVITY_DESCRIPTOR -> return ActivitySuperclassReport(
                     activityName,
-                    chain + NATIVE_ACTIVITY_NAME,
+                    chain,
                     ActivitySuperclassReport.Kind.NATIVE_ACTIVITY
                 )
                 PLATFORM_ACTIVITY_DESCRIPTOR -> return ActivitySuperclassReport(
                     activityName,
-                    chain + PLATFORM_ACTIVITY_NAME,
+                    chain,
                     ActivitySuperclassReport.Kind.PLATFORM_ACTIVITY
                 )
             }
@@ -126,6 +126,7 @@ internal object DexClassHierarchyReader {
         val definitions = linkedMapOf<String, String?>()
         val diagnostics = mutableListOf<String>()
         var dexCount = 0
+        var dexEntriesSeen = 0
         var totalBytes = 0L
 
         ZipFile(apk).use { archive ->
@@ -134,10 +135,11 @@ internal object DexClassHierarchyReader {
                 val entry = entries.nextElement()
                 if (entry.isDirectory || !dexEntryName.matches(entry.name)) continue
 
-                if (dexCount >= MAX_DEX_FILES) {
+                if (dexEntriesSeen >= MAX_DEX_FILES) {
                     diagnostics += "Превышено ограничение $MAX_DEX_FILES DEX-файлов; остаток не анализировался."
                     break
                 }
+                dexEntriesSeen++
                 if (entry.size !in HEADER_SIZE.toLong()..MAX_SINGLE_DEX_BYTES) {
                     diagnostics += "${entry.name}: размер вне допустимого диапазона для статического анализа."
                     continue
@@ -154,6 +156,7 @@ internal object DexClassHierarchyReader {
                     if (bytes.size.toLong() != entry.size) {
                         throw IllegalArgumentException("распакованный размер не совпадает с ZIP-каталогом")
                     }
+                    totalBytes += bytes.size.toLong()
                     val parsed = parse(bytes)
                     val duplicate = parsed.firstOrNull {
                         definitions.containsKey(it.descriptor)
@@ -165,7 +168,6 @@ internal object DexClassHierarchyReader {
                         definitions[definition.descriptor] = definition.superclassDescriptor
                     }
                     dexCount++
-                    totalBytes += bytes.size.toLong()
                 } catch (failure: Exception) {
                     diagnostics += "${entry.name}: ${failure.message ?: "не удалось разобрать DEX"}"
                 }
