@@ -76,10 +76,10 @@ jobs:
       - name: Run Android unit tests
         run: gradle :app:testDebugUnitTest
 
-      - name: Verify SweetLoader JNI exports
-        shell: bash
-        run: |
-          set -euo piplease APK
+      - name: Build Debug APK
+        run: gradle :app:assembleDebug
+
+      - name: Build optimized Release APK
         run: gradle :app:assembleRelease
 
       - name: Verify APK package and version metadata
