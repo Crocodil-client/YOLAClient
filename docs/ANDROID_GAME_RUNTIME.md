@@ -4,7 +4,7 @@
 
 YOLA pins the Apache-2.0 [SweetLoader](https://github.com/ChimeraAnt-DEV/SweetLoader) source as a Git submodule at commit `437925a58638736476393938dd1d2a1a788a9aa4`. CMake/NDK builds `libsweetloader.so` for `arm64-v8a`. The ordinary YOLA launcher remains buildable for `armeabi-v7a`, where the game backend is deliberately omitted.
 
-YOLA includes a narrow Java/JNI compatibility surface and a `YolaNativeRuntime` coordinator. It separates these stages:
+YOLA includes a narrow Java/JNI compatibility surface and a `YolaNativeRuntime` coordinator. It routes touch, key, text, and mouse input to the native bridge and can translate the existing YOLA module catalogue to the native menu schema. Current YOLA demo entries are marked unavailable and disabled; they are not advertised as functioning Minecraft modules. It separates these stages:
 
 1. Native backend packaged in the APK.
 2. Native backend loaded into the current YOLA process.
@@ -12,7 +12,7 @@ YOLA includes a narrow Java/JNI compatibility surface and a `YolaNativeRuntime` 
 4. Native menu requested.
 5. Native menu actually live after a game frame has presented.
 
-The runtime API is not called by the launcher or by the old HUD preview. A future hosted game Activity must explicitly call `loadBackend()`, `attachGameActivity()`, `onGameFrame()`, forward menu touch, and detach during shutdown. No successful in-game launch is claimed in 0.8.2.
+The runtime API is not called by the launcher or by the old HUD preview. The generic menu adapter is not yet connected to a running Bedrock Activity. A future hosted game Activity must explicitly call `loadBackend()`, `attachGameActivity()`, `onGameFrame()`, forward menu touch, and detach during shutdown. No successful in-game launch is claimed in 0.8.2.
 
 ## Rendering seam
 

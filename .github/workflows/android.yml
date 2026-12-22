@@ -98,7 +98,20 @@ jobs:
           for symbol in \
             JNI_OnLoad \
             Java_org_chimeramc_client_preloader_PreloaderInput_nativeSetActivity \
+            Java_org_chimeramc_client_preloader_PreloaderInput_nativeClearActivity \
+            Java_org_chimeramc_client_preloader_PreloaderInput_nativeOnTouch \
+            Java_org_chimeramc_client_preloader_PreloaderInput_nativeOnKeyEvent \
+            Java_org_chimeramc_client_preloader_PreloaderInput_nativeOnTextInput \
+            Java_org_chimeramc_client_preloader_PreloaderInput_nativeOnMouse \
             Java_org_chimeramc_client_preloader_PreloaderMenu_nativeInstallMenu \
+            Java_org_chimeramc_client_preloader_PreloaderMenu_nativeIsMenuLive \
+            Java_org_chimeramc_client_preloader_PreloaderMenu_nativeIsMenuOpen \
+            Java_org_chimeramc_client_preloader_PreloaderMenu_nativeMenuStatus \
+            Java_org_chimeramc_client_preloader_PreloaderMenu_nativeSetMenuOpen \
+            Java_org_chimeramc_client_preloader_PreloaderMenu_nativePushTouch \
+            Java_org_chimeramc_client_preloader_PreloaderMenu_nativeSetCatalogue \
+            Java_org_chimeramc_client_preloader_PreloaderMenu_nativeDrainEvents \
+            Java_org_chimeramc_client_core_mods_ModManager_nativeEnableLoadedMods \
             Java_org_chimeramc_client_core_mods_ModManager_nativePumpGameHookInstall; do
             grep -Eq "[[:space:]]${symbol}$" "$RUNNER_TEMP/yola-sweetloader-symbols.txt" || {
               echo "Missing SweetLoader JNI export: ${symbol}" >&2

@@ -5,6 +5,7 @@ import android.os.Build
 import org.chimeramc.client.core.mods.ModManager
 import org.chimeramc.client.preloader.PreloaderInput
 import org.chimeramc.client.preloader.PreloaderMenu
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -173,9 +174,47 @@ object YolaNativeRuntime {
         }
     }
 
+    /**
+     * Converts YOLA's launcher catalogue into SweetLoader's native menu schema.
+     * Current YOLA catalogue entries are preview-only, so they are deliberately
+     * marked unavailable instead of presenting app-side demo toggles as game modules.
+     */
     fun setModuleCatalogue(json: String): Boolean = synchronized(lock) {
         if (phase != Phase.MENU_REQUESTED && phase != Phase.MENU_LIVE) return@synchronized false
-        PreloaderMenu.setCatalogue(json)
+
+        try {
+            val source = JSONObject(json)
+            val sourceModules = source.optJSONArray("modules") ?: return@synchronized false
+            val nativeModules = JSONArray()
+
+            for (index in 0 until sourceModules.length()) {
+                val item = sourceModules.optJSONObject(index) ?: continue
+                val id = item.optString("id").trim()
+                val title = item.optString("title").trim()
+                if (id.isEmpty() || title.isEmpty()) continue
+
+                nativeModules.put(
+                    JSONObject()
+                        .put("stable_key", id)
+                        .put("name", title)
+                        .put("description", item.optString("description"))
+                        .put("group", item.optString("category", "General"))
+                        .put("enabled", false)
+                        .put("favorite", false)
+                        .put("has_config", false)
+                        .put("unavailable", "YOLA preview-only module; the in-game feature is not connected yet.")
+                        .put("configs", JSONArray())
+                )
+            }
+
+            val nativeCatalogue = JSONObject().put("modules", nativeModules)
+            if (nativeModules.length() == 0) {
+                nativeCatalogue.put("empty_reason", "No validated YOLA module catalogue entries were supplied.")
+            }
+            PreloaderMenu.setCatalogue(nativeCatalogue.toString())
+        } catch (_: Exception) {
+            false
+        }
     }
 
     fun drainMenuEvents(): String = synchronized(lock) {

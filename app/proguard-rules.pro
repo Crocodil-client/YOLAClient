@@ -5,3 +5,4 @@
 -keep class org.chimeramc.client.preloader.PreloaderInput { *; }
 -keep class org.chimeramc.client.preloader.PreloaderMenu { *; }
 -keep class org.chimeramc.client.core.mods.ModManager { *; }
+-keep class com.yola.client.runtime.YolaNativeRuntime { *; }
