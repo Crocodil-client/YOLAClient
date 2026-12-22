@@ -663,6 +663,44 @@ private fun YolaLauncherApp(
                                             lineHeight = 16.sp
                                         )
                                     }
+                                    Text(
+                                        "DEX native-методы: ${report.nativeMethodsDeclared}",
+                                        color = Muted,
+                                        fontSize = 11.sp
+                                    )
+                                    Text(
+                                        "Совпадения JNI в корневой игровой .so: ${report.nativeMethodsMatchingRootExports.size}",
+                                        color = Muted,
+                                        fontSize = 11.sp
+                                    )
+                                    report.nativeMethodsMatchingRootExports.take(4).forEach { match ->
+                                        Text(
+                                            "JNI: $match",
+                                            color = Muted,
+                                            fontSize = 11.sp,
+                                            lineHeight = 16.sp
+                                        )
+                                    }
+                                    Text(
+                                        "JNI_OnLoad: ${if (report.jniOnLoadExported) "экспортирован" else "не найден"} • ANativeActivity_onCreate: ${if (report.nativeActivityEntryExported) "экспортирован" else "не найден"}",
+                                        color = Muted,
+                                        fontSize = 11.sp,
+                                        lineHeight = 16.sp
+                                    )
+                                    Text(
+                                        "Без совпадения имени в корневой .so: ${report.nativeMethodsWithoutRootExport} (возможны RegisterNatives или другая библиотека)",
+                                        color = Muted,
+                                        fontSize = 11.sp,
+                                        lineHeight = 16.sp
+                                    )
+                                    report.nativeSymbolAnalysisDiagnostic?.let { diagnostic ->
+                                        Text(
+                                            "ELF .dynsym: $diagnostic",
+                                            color = Color(0xFFFFC2CE),
+                                            fontSize = 11.sp,
+                                            lineHeight = 16.sp
+                                        )
+                                    }
                                     report.dexAnalysisDiagnostics.take(3).forEach { diagnostic ->
                                         Text(
                                             "DEX-проверка: $diagnostic",

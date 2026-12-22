@@ -11,10 +11,91 @@ internal data class DexClassDefinition(
     val superclassDescriptor: String?
 )
 
+internal data class DexNativeMethod(
+    val ownerDescriptor: String,
+    val name: String,
+    val parameterDescriptors: List<String>,
+    val returnDescriptor: String,
+    val accessFlags: Long
+) {
+    val ownerClassName: String
+        get() = ownerDescriptor.removePrefix("L").removeSuffix(";").replace('/', '.')
+
+    val signature: String
+        get() = parameterDescriptors.joinToString(prefix = "(", postfix = ")$returnDescriptor")
+
+    val jniShortSymbol: String
+        get() = JniSymbolNameEncoder.shortName(ownerDescriptor, name)
+
+    val jniLongSymbol: String
+        get() = JniSymbolNameEncoder.longName(ownerDescriptor, name, parameterDescriptors)
+}
+
+internal data class DexParsedFile(
+    val classes: List<DexClassDefinition>,
+    val nativeMethods: List<DexNativeMethod>
+)
+
+internal data class DexJniExportMatch(
+    val method: DexNativeMethod,
+    val exportedSymbol: String
+)
+
+internal object DexNativeMethodExportMatcher {
+    fun match(
+        nativeMethods: List<DexNativeMethod>,
+        exportedSymbols: Set<String>
+    ): List<DexJniExportMatch> {
+        val overloadCounts = nativeMethods
+            .groupingBy { it.ownerDescriptor to it.name }
+            .eachCount()
+
+        return nativeMethods.mapNotNull { method ->
+            val overloaded = (overloadCounts[method.ownerDescriptor to method.name] ?: 0) > 1
+            val candidates = if (overloaded) {
+                listOf(method.jniLongSymbol)
+            } else {
+                listOf(method.jniLongSymbol, method.jniShortSymbol)
+            }
+            val match = candidates.firstOrNull { it in exportedSymbols }
+                ?: return@mapNotNull null
+            DexJniExportMatch(method, match)
+        }
+    }
+}
+
+internal object JniSymbolNameEncoder {
+    fun shortName(ownerDescriptor: String, methodName: String): String {
+        val className = ownerDescriptor.removePrefix("L").removeSuffix(";")
+        return "Java_${mangle(className)}_${mangle(methodName)}"
+    }
+
+    fun longName(
+        ownerDescriptor: String,
+        methodName: String,
+        parameterDescriptors: List<String>
+    ): String = shortName(ownerDescriptor, methodName) +
+        "__" + mangle(parameterDescriptors.joinToString(""))
+
+    internal fun mangle(value: String): String = buildString {
+        value.forEach { char ->
+            when (char) {
+                '_' -> append("_1")
+                ';' -> append("_2")
+                '[' -> append("_3")
+                '/' -> append('_')
+                in '\u0000'..'\u007f' -> append(char)
+                else -> append("_0").append(char.code.toString(16).padStart(4, '0'))
+            }
+        }
+    }
+}
+
 internal data class DexClassHierarchySnapshot(
     val superclasses: Map<String, String?>,
     val parsedDexFiles: Int,
-    val diagnostics: List<String>
+    val diagnostics: List<String>,
+    val nativeMethods: List<DexNativeMethod> = emptyList()
 ) {
     fun inspectActivity(activityName: String): ActivitySuperclassReport {
         val currentActivity = toDescriptor(activityName)
@@ -101,8 +182,9 @@ internal data class ActivitySuperclassReport(
 }
 
 /**
- * Reads only DEX string/type/class-definition tables. It never creates a ClassLoader
- * and never defines, verifies, initializes, or executes imported classes.
+ * Reads DEX string/type/prototype/method/class-definition and encoded class-data tables.
+ * It never creates a ClassLoader and never defines, verifies, initializes, or executes
+ * imported classes. Native method declarations are metadata records, not calls.
  *
  * Supports standard DEX versions 035-040. DEX 041 container files are intentionally
  * reported as unsupported until multi-header/container offsets are implemented.
@@ -111,7 +193,13 @@ internal object DexClassHierarchyReader {
     private const val HEADER_SIZE = 0x70
     private const val STRING_ID_SIZE = 4
     private const val TYPE_ID_SIZE = 4
+    private const val PROTO_ID_SIZE = 12
+    private const val FIELD_ID_SIZE = 8
+    private const val METHOD_ID_SIZE = 8
     private const val CLASS_DEF_SIZE = 32
+    private const val MAX_MEMBER_IDS = 65_535L
+    private const val MAX_NATIVE_METHODS = 65_535
+    private const val ACC_NATIVE = 0x100L
     private const val MAX_DEX_FILES = 128
     private const val MAX_SINGLE_DEX_BYTES = 64L * 1024L * 1024L
     private const val MAX_TOTAL_DEX_BYTES = 128L * 1024L * 1024L
@@ -125,6 +213,7 @@ internal object DexClassHierarchyReader {
     fun readArchive(apk: File): DexClassHierarchySnapshot {
         val definitions = linkedMapOf<String, String?>()
         val diagnostics = mutableListOf<String>()
+        val nativeMethods = mutableListOf<DexNativeMethod>()
         var dexCount = 0
         var dexEntriesSeen = 0
         var totalBytes = 0L
@@ -158,15 +247,19 @@ internal object DexClassHierarchyReader {
                     }
                     totalBytes += bytes.size.toLong()
                     val parsed = parse(bytes)
-                    val duplicate = parsed.firstOrNull {
+                    val duplicate = parsed.classes.firstOrNull {
                         definitions.containsKey(it.descriptor)
                     }
                     require(duplicate == null) {
                         "повторное определение класса ${duplicate?.descriptor}"
                     }
-                    parsed.forEach { definition ->
+                    require(nativeMethods.size + parsed.nativeMethods.size <= MAX_NATIVE_METHODS) {
+                        "Общее число DEX native-методов превышает лимит $MAX_NATIVE_METHODS."
+                    }
+                    parsed.classes.forEach { definition ->
                         definitions[definition.descriptor] = definition.superclassDescriptor
                     }
+                    nativeMethods += parsed.nativeMethods
                     dexCount++
                 } catch (failure: Exception) {
                     diagnostics += "${entry.name}: ${failure.message ?: "не удалось разобрать DEX"}"
@@ -177,11 +270,12 @@ internal object DexClassHierarchyReader {
         return DexClassHierarchySnapshot(
             superclasses = definitions,
             parsedDexFiles = dexCount,
-            diagnostics = diagnostics
+            diagnostics = diagnostics,
+            nativeMethods = nativeMethods
         )
     }
 
-    internal fun parse(bytes: ByteArray): List<DexClassDefinition> {
+    internal fun parse(bytes: ByteArray): DexParsedFile {
         require(bytes.size >= HEADER_SIZE) { "DEX header is truncated" }
         val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
 
@@ -200,6 +294,12 @@ internal object DexClassHierarchyReader {
         require(readU32(buffer, 36) == HEADER_SIZE.toLong()) { "unsupported DEX header_size" }
         require(readU32(buffer, 40) == 0x12345678L) { "DEX endianness is not standard little-endian" }
 
+        val protoCount = readU32(buffer, 72)
+        val protoOffset = readU32(buffer, 76)
+        val fieldCount = readU32(buffer, 80)
+        val fieldOffset = readU32(buffer, 84)
+        val methodCount = readU32(buffer, 88)
+        val methodOffset = readU32(buffer, 92)
         val stringCount = readU32(buffer, 56)
         val stringOffset = readU32(buffer, 60)
         val typeCount = readU32(buffer, 64)
@@ -209,27 +309,85 @@ internal object DexClassHierarchyReader {
 
         validateTable(bytes.size, stringCount, stringOffset, STRING_ID_SIZE, MAX_STRING_IDS, "string_ids")
         validateTable(bytes.size, typeCount, typeOffset, TYPE_ID_SIZE, MAX_TYPE_IDS, "type_ids")
+        validateTable(bytes.size, protoCount, protoOffset, PROTO_ID_SIZE, MAX_MEMBER_IDS, "proto_ids")
+        validateTable(bytes.size, fieldCount, fieldOffset, FIELD_ID_SIZE, MAX_MEMBER_IDS, "field_ids")
+        validateTable(bytes.size, methodCount, methodOffset, METHOD_ID_SIZE, MAX_MEMBER_IDS, "method_ids")
         validateTable(bytes.size, classCount, classOffset, CLASS_DEF_SIZE, MAX_CLASS_DEFS, "class_defs")
 
         val strings = HashMap<Long, String>()
-        val typeDescriptors = Array(typeCount.toInt()) { index ->
-            val descriptorIndex = readU32(buffer, typeOffset.toInt() + index * TYPE_ID_SIZE)
-            require(descriptorIndex < stringCount) { "type_id references invalid string index" }
-            strings.getOrPut(descriptorIndex) {
+        fun stringAt(stringIndex: Long): String {
+            require(stringIndex < stringCount) { "string index is out of bounds" }
+            return strings.getOrPut(stringIndex) {
                 val stringDataOffset = readU32(
                     buffer,
-                    stringOffset.toInt() + descriptorIndex.toInt() * STRING_ID_SIZE
+                    stringOffset.toInt() + stringIndex.toInt() * STRING_ID_SIZE
                 )
                 readMutf8String(bytes, stringDataOffset)
             }
         }
 
+        val typeDescriptors = Array(typeCount.toInt()) { index ->
+            val descriptorIndex = readU32(buffer, typeOffset.toInt() + index * TYPE_ID_SIZE)
+            val descriptor = stringAt(descriptorIndex)
+            require(isTypeDescriptor(descriptor)) { "type_id contains an invalid descriptor" }
+            descriptor
+        }
+
+        val prototypes = Array(protoCount.toInt()) { index ->
+            val itemOffset = protoOffset.toInt() + index * PROTO_ID_SIZE
+            val shortyIndex = readU32(buffer, itemOffset)
+            val returnTypeIndex = readU32(buffer, itemOffset + 4)
+            val parametersOffset = readU32(buffer, itemOffset + 8)
+            stringAt(shortyIndex)
+            require(returnTypeIndex < typeCount) { "proto_id return type index is out of bounds" }
+            val returnType = typeDescriptors[returnTypeIndex.toInt()]
+            val parameters = if (parametersOffset == 0L) {
+                emptyList()
+            } else {
+                require(parametersOffset >= HEADER_SIZE.toLong() && parametersOffset <= bytes.size.toLong() - 4L) {
+                    "proto_id parameters_off is out of bounds"
+                }
+                val parameterCount = readU32(buffer, parametersOffset.toInt())
+                require(parameterCount <= MAX_MEMBER_IDS) { "proto parameter count exceeds analysis limit" }
+                val tableSize = parameterCount * 2L
+                require(tableSize <= bytes.size.toLong() - parametersOffset - 4L) {
+                    "proto type_list is out of bounds"
+                }
+                List(parameterCount.toInt()) { parameterIndex ->
+                    val typeIndex = buffer.getShort(
+                        parametersOffset.toInt() + 4 + parameterIndex * 2
+                    ).toInt() and 0xffff
+                    require(typeIndex.toLong() < typeCount) { "proto parameter type index is out of bounds" }
+                    typeDescriptors[typeIndex].also {
+                        require(it != "V") { "proto parameters cannot have the void type" }
+                    }
+                }
+            }
+            DexPrototype(parameters, returnType)
+        }
+
+        val methodIds = Array(methodCount.toInt()) { index ->
+            val itemOffset = methodOffset.toInt() + index * METHOD_ID_SIZE
+            val classIndex = buffer.getShort(itemOffset).toInt() and 0xffff
+            val protoIndex = buffer.getShort(itemOffset + 2).toInt() and 0xffff
+            val nameIndex = readU32(buffer, itemOffset + 4)
+            require(classIndex.toLong() < typeCount) { "method_id class index is out of bounds" }
+            require(protoIndex.toLong() < protoCount) { "method_id proto index is out of bounds" }
+            DexMethodId(
+                classIndex = classIndex,
+                name = stringAt(nameIndex),
+                prototype = prototypes[protoIndex]
+            )
+        }
+
         val result = ArrayList<DexClassDefinition>(classCount.toInt())
+        val nativeMethods = mutableListOf<DexNativeMethod>()
         val seenClasses = HashSet<String>(classCount.toInt())
         repeat(classCount.toInt()) { index ->
             val itemOffset = classOffset.toInt() + index * CLASS_DEF_SIZE
             val classIndex = readU32(buffer, itemOffset)
             val superclassIndex = readU32(buffer, itemOffset + 8)
+            val classDataOffset = readU32(buffer, itemOffset + 24)
             require(classIndex < typeCount) { "class_def references invalid class type index" }
 
             val descriptor = typeDescriptors[classIndex.toInt()]
@@ -244,7 +402,122 @@ internal object DexClassHierarchyReader {
             }
             require(seenClasses.add(descriptor)) { "duplicate class definition $descriptor" }
             result += DexClassDefinition(descriptor, superclass)
+
+            if (classDataOffset != 0L) {
+                nativeMethods += readClassNativeMethods(
+                    bytes = bytes,
+                    classDataOffset = classDataOffset,
+                    classIndex = classIndex.toInt(),
+                    ownerDescriptor = descriptor,
+                    fieldCount = fieldCount,
+                    methodIds = methodIds
+                )
+                require(nativeMethods.size <= MAX_NATIVE_METHODS) {
+                    "DEX native-method count exceeds analysis limit $MAX_NATIVE_METHODS."
+                }
+            }
         }
+        return DexParsedFile(result, nativeMethods)
+    }
+
+    private data class DexPrototype(
+        val parameters: List<String>,
+        val returnType: String
+    )
+
+    private data class DexMethodId(
+        val classIndex: Int,
+        val name: String,
+        val prototype: DexPrototype
+    )
+
+    private fun readClassNativeMethods(
+        bytes: ByteArray,
+        classDataOffset: Long,
+        classIndex: Int,
+        ownerDescriptor: String,
+        fieldCount: Long,
+        methodIds: Array<DexMethodId>
+    ): List<DexNativeMethod> {
+        require(classDataOffset in HEADER_SIZE.toLong() until bytes.size.toLong()) {
+            "class_data_off is out of bounds"
+        }
+        var offset = classDataOffset.toInt()
+
+        fun readVarint(): Long {
+            val decoded = readUleb128(bytes, offset)
+            offset = decoded.second
+            return decoded.first
+        }
+
+        val staticFieldCount = readVarint()
+        val instanceFieldCount = readVarint()
+        val directMethodCount = readVarint()
+        val virtualMethodCount = readVarint()
+        require(staticFieldCount <= fieldCount && instanceFieldCount <= fieldCount) {
+            "class_data field count exceeds field_ids"
+        }
+        require(directMethodCount <= methodIds.size.toLong() &&
+            virtualMethodCount <= methodIds.size.toLong()
+        ) {
+            "class_data method count exceeds method_ids"
+        }
+        require(directMethodCount + virtualMethodCount <= methodIds.size.toLong()) {
+            "class_data method total exceeds method_ids"
+        }
+
+        fun skipEncodedFields(count: Long) {
+            var previousIndex = 0L
+            repeat(count.toInt()) {
+                val diff = readVarint()
+                val flags = readVarint()
+                require(diff <= 0xffff_ffffL && flags <= 0xffff_ffffL) {
+                    "encoded_field ULEB128 exceeds uint32"
+                }
+                previousIndex += diff
+                require(previousIndex < fieldCount) {
+                    "encoded_field index is out of bounds"
+                }
+            }
+        }
+        skipEncodedFields(staticFieldCount)
+        skipEncodedFields(instanceFieldCount)
+
+        val result = mutableListOf<DexNativeMethod>()
+        fun readEncodedMethods(count: Long) {
+            var previousIndex = 0L
+            repeat(count.toInt()) {
+                val diff = readVarint()
+                val accessFlags = readVarint()
+                val codeOffset = readVarint()
+                require(diff <= 0xffff_ffffL &&
+                    accessFlags <= 0xffff_ffffL &&
+                    codeOffset <= 0xffff_ffffL
+                ) {
+                    "encoded_method ULEB128 exceeds uint32"
+                }
+                previousIndex += diff
+                require(previousIndex < methodIds.size.toLong()) {
+                    "encoded_method index is out of bounds"
+                }
+                val method = methodIds[previousIndex.toInt()]
+                require(method.classIndex == classIndex) {
+                    "encoded_method refers to a method owned by a different class"
+                }
+                if ((accessFlags and ACC_NATIVE) != 0L) {
+                    result += DexNativeMethod(
+                        ownerDescriptor = ownerDescriptor,
+                        name = method.name,
+                        parameterDescriptors = method.prototype.parameters,
+                        returnDescriptor = method.prototype.returnType,
+                        accessFlags = accessFlags
+                    )
+                }
+            }
+        }
+        readEncodedMethods(directMethodCount)
+        readEncodedMethods(virtualMethodCount)
+        require(offset <= bytes.size) { "class_data_item extends beyond DEX file" }
         return result
     }
 
@@ -329,14 +602,21 @@ internal object DexClassHierarchyReader {
     }
 
     private fun readUleb128(bytes: ByteArray, startOffset: Int): Pair<Long, Int> {
+        require(startOffset in bytes.indices) { "uleb128 offset is out of bounds" }
         var result = 0L
         var shift = 0
         var offset = startOffset
-        repeat(5) {
+        repeat(5) { index ->
             require(offset < bytes.size) { "truncated uleb128" }
             val value = bytes[offset++].toInt() and 0xff
+            if (index == 4) {
+                require((value and 0xf0) == 0) { "uleb128 exceeds uint32" }
+            }
             result = result or ((value and 0x7f).toLong() shl shift)
-            if ((value and 0x80) == 0) return result to offset
+            if ((value and 0x80) == 0) {
+                require(result <= 0xffff_ffffL) { "uleb128 exceeds uint32" }
+                return result to offset
+            }
             shift += 7
         }
         throw IllegalArgumentException("uleb128 exceeds five bytes")
@@ -345,11 +625,29 @@ internal object DexClassHierarchyReader {
     private fun readU32(buffer: ByteBuffer, offset: Int): Long =
         buffer.getInt(offset).toLong() and 0xffff_ffffL
 
-    private fun isClassDescriptor(value: String): Boolean =
-        value.length >= 3 &&
-            value.startsWith("L") &&
-            value.endsWith(";") &&
-            value.substring(1, value.lastIndex).none { it == '.' || it == ';' || it == '[' }
+    private fun isClassDescriptor(value: String): Boolean {
+        if (value.length < 3 || !value.startsWith("L") || !value.endsWith(";")) return false
+        val body = value.substring(1, value.lastIndex)
+        return body.isNotEmpty() &&
+            !body.startsWith("/") &&
+            !body.endsWith("/") &&
+            "//" !in body &&
+            body.none { it == '.' || it == ';' || it == '[' }
+    }
+
+    private fun isTypeDescriptor(value: String): Boolean {
+        if (value.isEmpty()) return false
+        var dimensions = 0
+        while (dimensions < value.length && value[dimensions] == '[') {
+            dimensions++
+            if (dimensions > 255) return false
+        }
+        if (dimensions == value.length) return false
+        val component = value.substring(dimensions)
+        if (dimensions > 0 && component == "V") return false
+        return isClassDescriptor(component) ||
+            component in setOf("Z", "B", "S", "C", "I", "J", "F", "D", "V")
+    }
 
     private const val GAME_ACTIVITY_DESCRIPTOR = "Lcom/google/androidgamesdk/GameActivity;"
     private const val NATIVE_ACTIVITY_DESCRIPTOR = "Landroid/app/NativeActivity;"

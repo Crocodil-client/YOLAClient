@@ -17,7 +17,7 @@ class DexClassHierarchyReaderTest {
             )
         )
 
-        val definitions = DexClassHierarchyReader.parse(bytes)
+        val definitions = DexClassHierarchyReader.parse(bytes).classes
         assertEquals(2, definitions.size)
         assertEquals(
             "Lcom/example/BaseActivity;",
@@ -35,7 +35,7 @@ class DexClassHierarchyReaderTest {
                     "Lcom/mojang/minecraftpe/MainActivity;" to "Lcom/example/BaseActivity;"
                 )
             )
-        ).associate { it.descriptor to it.superclassDescriptor }
+        ).classes.associate { it.descriptor to it.superclassDescriptor }
 
         val report = DexClassHierarchySnapshot(
             superclasses = definitions,
@@ -91,6 +91,124 @@ class DexClassHierarchyReaderTest {
     }
 
     @Test
+    fun readsNativeMethodsAndBuildsJniExportNames() {
+        val bytes = syntheticDexWithNativeMethod(
+            owner = "Lcom/mojang/minecraftpe/MainActivity;",
+            methodName = "nativeStart",
+            parameterDescriptors = listOf("Ljava/lang/String;", "[I"),
+            returnDescriptor = "V"
+        )
+
+        val parsed = DexClassHierarchyReader.parse(bytes)
+        val method = parsed.nativeMethods.single()
+
+        assertEquals("com.mojang.minecraftpe.MainActivity", method.ownerClassName)
+        assertEquals("nativeStart", method.name)
+        assertEquals(listOf("Ljava/lang/String;", "[I"), method.parameterDescriptors)
+        assertEquals("V", method.returnDescriptor)
+        assertEquals(0x101L, method.accessFlags)
+        assertEquals(
+            "Java_com_mojang_minecraftpe_MainActivity_nativeStart",
+            method.jniShortSymbol
+        )
+        assertEquals(
+            "Java_com_mojang_minecraftpe_MainActivity_nativeStart__Ljava_lang_String_2_3I",
+            method.jniLongSymbol
+        )
+    }
+
+    @Test
+    fun rejectsUleb128ValuesLargerThanUint32InClassData() {
+        val bytes = syntheticDexWithNativeMethod(
+            owner = "Lcom/mojang/minecraftpe/MainActivity;",
+            methodName = "nativeStart",
+            parameterDescriptors = emptyList(),
+            returnDescriptor = "V"
+        )
+        val parser = runCatching {
+            val corrupted = bytes.copyOf()
+            // The encoded class_data direct_methods_size follows three one-byte zero counts.
+            // Replace that count with an invalid five-byte uint32 ULEB128.
+            val classDefOffset = ByteBuffer.wrap(corrupted).order(ByteOrder.LITTLE_ENDIAN).getInt(100)
+            val dataOffset = ByteBuffer.wrap(corrupted).order(ByteOrder.LITTLE_ENDIAN)
+                .getInt(classDefOffset + 24)
+            val countOffset = dataOffset + 2
+            corrupted[countOffset] = 0xff.toByte()
+            corrupted[countOffset + 1] = 0xff.toByte()
+            corrupted[countOffset + 2] = 0xff.toByte()
+            corrupted[countOffset + 3] = 0xff.toByte()
+            corrupted[countOffset + 4] = 0x1f
+            DexClassHierarchyReader.parse(corrupted)
+        }.exceptionOrNull()
+
+        assertTrue(parser is IllegalArgumentException)
+    }
+
+    @Test
+    fun ignoresNonNativeMethodsInClassData() {
+        val bytes = syntheticDexWithNativeMethod(
+            owner = "Lcom/mojang/minecraftpe/MainActivity;",
+            methodName = "ordinaryMethod",
+            parameterDescriptors = emptyList(),
+            returnDescriptor = "V",
+            accessFlags = 0x1
+        )
+
+        assertTrue(DexClassHierarchyReader.parse(bytes).nativeMethods.isEmpty())
+    }
+
+    @Test
+    fun encodesSpecialAndUnicodeCharactersInJniNames() {
+        assertEquals(
+            "a_1b_2_3_",
+            JniSymbolNameEncoder.mangle("a_b;[/")
+        )
+        assertEquals(
+            "caf_000e9",
+            JniSymbolNameEncoder.mangle("café")
+        )
+    }
+
+    @Test
+    fun matchesSingleNativeMethodAgainstShortJniExportName() {
+        val method = DexNativeMethod(
+            ownerDescriptor = "Lcom/mojang/minecraftpe/MainActivity;",
+            name = "nativeStart",
+            parameterDescriptors = emptyList(),
+            returnDescriptor = "V",
+            accessFlags = 0x101L
+        )
+
+        val matches = DexNativeMethodExportMatcher.match(
+            listOf(method),
+            setOf(method.jniShortSymbol)
+        )
+
+        assertEquals(1, matches.size)
+        assertEquals(method.jniShortSymbol, matches.single().exportedSymbol)
+    }
+
+    @Test
+    fun requiresLongJniNameWhenNativeMethodsAreOverloaded() {
+        val owner = "Lcom/mojang/minecraftpe/MainActivity;"
+        val first = DexNativeMethod(owner, "nativeStart", listOf("I"), "V", 0x101L)
+        val second = DexNativeMethod(owner, "nativeStart", listOf("Ljava/lang/String;"), "V", 0x101L)
+
+        val shortOnly = DexNativeMethodExportMatcher.match(
+            listOf(first, second),
+            setOf(first.jniShortSymbol)
+        )
+        assertTrue(shortOnly.isEmpty())
+
+        val exactOverload = DexNativeMethodExportMatcher.match(
+            listOf(first, second),
+            setOf(first.jniLongSymbol)
+        )
+        assertEquals(1, exactOverload.size)
+        assertEquals(first.jniLongSymbol, exactOverload.single().exportedSymbol)
+    }
+
+    @Test
     fun rejectsInvalidDexHeaderAndUnsupportedContainerVersion() {
         val valid = syntheticDex(
             listOf("Lcom/example/Entry;" to "Landroid/app/Activity;")
@@ -114,6 +232,138 @@ class DexClassHierarchyReaderTest {
         } catch (_: IllegalArgumentException) {
             // expected
         }
+    }
+
+    private fun syntheticDexWithNativeMethod(
+        owner: String,
+        methodName: String,
+        parameterDescriptors: List<String>,
+        returnDescriptor: String,
+        accessFlags: Long = 0x101L
+    ): ByteArray {
+        val parent = "Landroid/app/Activity;"
+        val typeDescriptors = (listOf(owner, parent, returnDescriptor) + parameterDescriptors)
+            .distinct()
+            .sorted()
+        val shorty = buildString {
+            append(if (returnDescriptor.startsWith("L") || returnDescriptor.startsWith("[")) "L" else returnDescriptor.take(1))
+            parameterDescriptors.forEach { descriptor ->
+                append(if (descriptor.startsWith("L") || descriptor.startsWith("[")) "L" else descriptor.take(1))
+            }
+        }
+        val strings = (typeDescriptors + shorty + methodName).distinct().sorted()
+        val stringIndices = strings.withIndex().associate { it.value to it.index }
+        val typeIndices = typeDescriptors.withIndex().associate { it.value to it.index }
+
+        val stringIdsOffset = 0x70
+        val typeIdsOffset = stringIdsOffset + strings.size * 4
+        val protoIdsOffset = typeIdsOffset + typeDescriptors.size * 4
+        val fieldIdsOffset = protoIdsOffset + 12
+        val methodIdsOffset = fieldIdsOffset
+        val classDefsOffset = methodIdsOffset + 8
+        val dataOffset = classDefsOffset + 32
+
+        val stringData = strings.map { value ->
+            val encoded = value.toByteArray(Charsets.UTF_8)
+            encodeUleb128(value.length) + encoded + byteArrayOf(0)
+        }
+        val stringDataOffsets = mutableListOf<Int>()
+        var cursor = dataOffset
+        stringData.forEach { encoded ->
+            stringDataOffsets += cursor
+            cursor += encoded.size
+        }
+
+        cursor = (cursor + 3) and -4
+        val parametersOffset = if (parameterDescriptors.isEmpty()) {
+            0
+        } else {
+            val at = cursor
+            cursor += 4 + parameterDescriptors.size * 2
+            at
+        }
+        val classDataOffset = cursor
+        val classData = encodeUleb128(0) +
+            encodeUleb128(0) +
+            encodeUleb128(1) +
+            encodeUleb128(0) +
+            encodeUleb128(0) +
+            encodeUleb128(accessFlags.toInt()) +
+            encodeUleb128(0)
+        cursor += classData.size
+
+        val bytes = ByteArray(cursor)
+        val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        val magic = "dex\n039\u0000".toByteArray(Charsets.ISO_8859_1)
+        System.arraycopy(magic, 0, bytes, 0, magic.size)
+
+        buffer.putInt(32, bytes.size)
+        buffer.putInt(36, 0x70)
+        buffer.putInt(40, 0x12345678)
+        buffer.putInt(56, strings.size)
+        buffer.putInt(60, stringIdsOffset)
+        buffer.putInt(64, typeDescriptors.size)
+        buffer.putInt(68, typeIdsOffset)
+        buffer.putInt(72, 1)
+        buffer.putInt(76, protoIdsOffset)
+        buffer.putInt(80, 0)
+        buffer.putInt(84, 0)
+        buffer.putInt(88, 1)
+        buffer.putInt(92, methodIdsOffset)
+        buffer.putInt(96, 1)
+        buffer.putInt(100, classDefsOffset)
+
+        strings.forEachIndexed { index, value ->
+            buffer.putInt(stringIdsOffset + index * 4, stringDataOffsets[index])
+        }
+        typeDescriptors.forEachIndexed { index, descriptor ->
+            buffer.putInt(typeIdsOffset + index * 4, stringIndices.getValue(descriptor))
+        }
+
+        buffer.putInt(protoIdsOffset, stringIndices.getValue(shorty))
+        buffer.putInt(protoIdsOffset + 4, typeIndices.getValue(returnDescriptor))
+        buffer.putInt(protoIdsOffset + 8, parametersOffset)
+        if (parametersOffset != 0) {
+            buffer.putInt(parametersOffset, parameterDescriptors.size)
+            parameterDescriptors.forEachIndexed { index, descriptor ->
+                buffer.putShort(
+                    parametersOffset + 4 + index * 2,
+                    typeIndices.getValue(descriptor).toShort()
+                )
+            }
+        }
+
+        buffer.putShort(methodIdsOffset, typeIndices.getValue(owner).toShort())
+        buffer.putShort(methodIdsOffset + 2, 0)
+        buffer.putInt(methodIdsOffset + 4, stringIndices.getValue(methodName))
+
+        buffer.putInt(classDefsOffset, typeIndices.getValue(owner))
+        buffer.putInt(classDefsOffset + 4, 0x1)
+        buffer.putInt(classDefsOffset + 8, typeIndices.getValue(parent))
+        buffer.putInt(classDefsOffset + 12, 0)
+        buffer.putInt(classDefsOffset + 16, -1)
+        buffer.putInt(classDefsOffset + 20, 0)
+        buffer.putInt(classDefsOffset + 24, classDataOffset)
+        buffer.putInt(classDefsOffset + 28, 0)
+
+        stringData.forEachIndexed { index, encoded ->
+            System.arraycopy(encoded, 0, bytes, stringDataOffsets[index], encoded.size)
+        }
+        System.arraycopy(classData, 0, bytes, classDataOffset, classData.size)
+        return bytes
+    }
+
+    private fun encodeUleb128(value: Int): ByteArray {
+        require(value >= 0)
+        var remaining = value
+        val output = mutableListOf<Byte>()
+        do {
+            var next = remaining and 0x7f
+            remaining = remaining ushr 7
+            if (remaining != 0) next = next or 0x80
+            output += next.toByte()
+        } while (remaining != 0)
+        return output.toByteArray()
     }
 
     private fun syntheticDex(definitions: List<Pair<String, String?>>): ByteArray {

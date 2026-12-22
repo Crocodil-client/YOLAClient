@@ -1,6 +1,6 @@
 # Android Bedrock host: verified boundary
 
-## Current state (YOLA 0.8.7)
+## Current state (YOLA 0.8.8)
 
 YOLA imports and verifies a user-provided single APK, extracts the ARM64 `.so` files into private storage, validates each ELF header and hash, and performs read-only inspection of the APK's DEX and manifest metadata.
 
@@ -10,16 +10,19 @@ The preflight reports:
 - the Application class and declared Activity classes, if present;
 - Activity-level `android.app.lib_name` metadata, with Application metadata as a fallback;
 - DEX class-superclass chains from `string_ids`, `type_ids` and `class_defs`, identifying declared `GameActivity`, `NativeActivity` or ordinary `Activity` ancestry where resolvable;
+- `ACC_NATIVE` method declarations decoded from `class_data_item`, including owner class and parameter/return descriptors;
+- short and overloaded long JNI symbol names derived from the DEX prototypes, compared against the root game's exported `.dynsym` functions;
+- exact name matches, plus whether the root library exports `JNI_OnLoad` or `ANativeActivity_onCreate`;
 - DEX parse diagnostics. The bounded scanner supports standard DEX 035–040; DEX 041 container files are intentionally unsupported;
 - the ELF64 dynamic symbol count and externally visible function exports from `.dynsym`, when SysV `DT_HASH` or GNU `DT_GNU_HASH` metadata is present;
 - candidate exported names such as `JNI_OnLoad`, `ANativeActivity_onCreate` and `Java_*`, as static evidence only;
 - whether the imported signing identity matched the Minecraft package installed on the same device.
 
-It does **not** create a DEX class loader, define imported classes, instantiate an imported Activity, execute DEX code, load native libraries, call any ELF symbol, or start Minecraft. Malformed optional ELF symbol/hash metadata is shown as a diagnostic and does not block otherwise valid dependency inventory. The hierarchy check is static structural evidence only; a `GameActivity` superclass does not establish that a host can safely reuse the game Activity or native startup lifecycle.
+It does **not** create a DEX class loader, define imported classes, instantiate an imported Activity, execute DEX code, load native libraries, call any ELF symbol, or start Minecraft. A method without a matching export in the root library is not necessarily unresolved: the game may use `RegisterNatives`, another packaged library, or a non-exported symbol. Malformed optional ELF symbol/hash metadata is shown as a diagnostic and does not block otherwise valid dependency inventory. The hierarchy check is static structural evidence only; a `GameActivity` superclass does not establish that a host can safely reuse the game Activity or native startup lifecycle.
 
 ## Static DEX analysis limits
 
-The hierarchy reader supports DEX versions 035–040 and applies size limits of 64 MiB per DEX, 128 MiB total and 128 DEX entries. It reads only the header, string IDs, type IDs and class definitions. It does not verify bytecode instructions, annotations, class initializers, or JNI contracts. DEX 041 uses a container format and is deliberately reported as unsupported rather than misparsed. See the [AOSP DEX format specification](https://source.android.com/docs/core/runtime/dex-format).
+The DEX reader supports versions 035–040 and applies size limits of 64 MiB per DEX, 128 MiB total and 128 DEX entries. It reads headers, string/type/prototype/method tables, class definitions and the encoded class-data records needed to identify native methods. It does not verify bytecode instructions, annotations, class initializers, or runtime JNI registration. DEX 041 uses a container format and is deliberately reported as unsupported rather than misparsed. See the [AOSP DEX format specification](https://source.android.com/docs/core/runtime/dex-format).
 
 ## Why DEX loading is not Activity hosting
 

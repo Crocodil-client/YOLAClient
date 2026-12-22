@@ -4,7 +4,7 @@ YOLA is a standalone Android launcher project for Minecraft Bedrock. Its longer-
 
 ## Current version
 
-- App version: **0.8.7** (versionCode 24)
+- App version: **0.8.8** (versionCode 25)
 - Android application ID: `com.yola.client`
 - Minimum Android version: Android 9 (API 28)
 - Compile / target SDK: 35
@@ -28,6 +28,7 @@ The launcher version shown in the UI is read from the generated Android `BuildCo
 - Excludes imported APKs and extracted runtime libraries from cloud backups and device-to-device backup transfers, while leaving profiles and ordinary app settings eligible for backup.
 - Parses `DT_NEEDED` and `DT_SONAME` metadata and produces a dependency-first inventory for packaged libraries. Dependencies absent from the APK remain explicitly unresolved; YOLA does not guess that Android provides them.
 - Reads defined exported ELF64 function symbols from `.dynsym` through SysV `DT_HASH` or GNU `DT_GNU_HASH`; highlights possible `JNI_OnLoad`, `ANativeActivity_onCreate` and `Java_*` entry symbols without executing or calling them.
+- Reads DEX `method_ids`, `proto_ids` and `class_data_item` to identify `ACC_NATIVE` declarations, generate short/long JNI-mangled names, and compare those names with the root game library's exported symbols. Overloaded methods require the long signature form for a reported name match.
 - Loads the Rust core in the YOLA process to validate and persist module profiles.
 - Inspects imported APK DEX files, declared Android Activities, Application class and `android.app.lib_name` metadata without executing imported code or loading its native libraries.
 - Performs bounded, read-only DEX 035–040 class-table analysis to trace declared Activity superclasses and distinguish GameActivity / NativeActivity / ordinary Activity ancestry; DEX 041 is reported unsupported rather than misparsed.

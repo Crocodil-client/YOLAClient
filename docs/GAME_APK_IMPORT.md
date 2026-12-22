@@ -2,7 +2,7 @@
 
 ## What is implemented
 
-YOLA 0.8.7 adds a read-only runtime preflight. It enumerates DEX entries, declared Activities, the Application class and `android.app.lib_name` metadata, then statically reads DEX 035–040 class definitions to trace each declared Activity's superclass chain. It can identify standard `GameActivity`, `NativeActivity` and ordinary `Activity` ancestry. The scanner has bounded archive/DEX limits and reports unsupported DEX versions. It verifies the APK path and SHA-256 again, and it keeps execution disabled. This is an archive inventory, not an Android Activity host or an in-game client.
+YOLA 0.8.8 adds a read-only runtime preflight. It enumerates DEX entries, declared Activities, the Application class and `android.app.lib_name` metadata, then statically reads DEX 035–040 class definitions to trace each declared Activity's superclass chain. It can identify standard `GameActivity`, `NativeActivity` and ordinary `Activity` ancestry. The scanner has bounded archive/DEX limits and reports unsupported DEX versions. It verifies the APK path and SHA-256 again, and it keeps execution disabled. This is an archive inventory, not an Android Activity host or an in-game client.
 
 YOLA 0.7.0 adds a single-APK import flow for a user-provided Minecraft Bedrock package.
 
@@ -38,6 +38,8 @@ The importer:
 - calculates and stores SHA-256 digests for the APK and every extracted ARM64 library, together with version name, resolved Bedrock build, version code, library inventory, sizes and private file paths;
 - parses each extracted ELF64 dynamic table, records `DT_SONAME`/`DT_NEEDED`, and builds a dependency-first order for the packaged libraries reachable from `libminecraftpe.so`;
 - reads the ELF64 `.dynsym` export table using SysV `DT_HASH` or GNU `DT_GNU_HASH`, filters defined globally/weakly visible function symbols and lists native entrypoint candidates without calling them; malformed optional symbol metadata is reported separately and does not block an otherwise valid dependency inventory;
+- parses DEX method/prototype tables and encoded class data to list methods flagged `ACC_NATIVE`, computes JNI short/long names (including overload signatures), and compares them against the root game's exported function names;
+- reports exact native-method name matches and `JNI_OnLoad` / `ANativeActivity_onCreate` exports; no symbols are called, and no-match results do not rule out dynamic JNI registration or a method implemented in another shared library;
 - lists dependencies not bundled in the APK separately; the current Android device's system-library availability is not guessed;
 - restores the imported APK metadata when YOLA is reopened.
 

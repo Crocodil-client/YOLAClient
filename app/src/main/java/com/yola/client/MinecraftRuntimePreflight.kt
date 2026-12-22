@@ -25,6 +25,12 @@ internal data class MinecraftPackagePreflight(
     val parsedDexFiles: Int,
     val activitySuperclasses: List<String>,
     val dexAnalysisDiagnostics: List<String>,
+    val nativeMethodsDeclared: Int,
+    val nativeMethodsMatchingRootExports: List<String>,
+    val nativeMethodsWithoutRootExport: Int,
+    val jniOnLoadExported: Boolean,
+    val nativeActivityEntryExported: Boolean,
+    val nativeSymbolAnalysisDiagnostic: String?,
     val signerMatchesInstalledGame: Boolean,
     val status: Status,
     val explanation: String
@@ -112,6 +118,16 @@ internal object MinecraftRuntimePreflight {
             val report = dexHierarchy.inspectActivity(activityName)
             "${report.kind}: ${report.chain.joinToString(" → ")}"
         }
+        val rootLibraryExports = imported.gameLibraryExportedFunctionSymbols.toHashSet()
+        val nativeMethodMatches = DexNativeMethodExportMatcher.match(
+            dexHierarchy.nativeMethods,
+            rootLibraryExports
+        ).map { match ->
+            val method = match.method
+            "${method.ownerClassName}.${method.name}${method.signature} → ${match.exportedSymbol}"
+        }
+        val jniOnLoadExported = "JNI_OnLoad" in rootLibraryExports
+        val nativeActivityEntryExported = "ANativeActivity_onCreate" in rootLibraryExports
         val nativeLibraryMetadata = buildList {
             val applicationLibrary = runCatching {
                 packageInfo.applicationInfo?.metaData
@@ -168,6 +184,12 @@ internal object MinecraftRuntimePreflight {
             parsedDexFiles = dexHierarchy.parsedDexFiles,
             activitySuperclasses = activitySuperclasses,
             dexAnalysisDiagnostics = dexHierarchy.diagnostics,
+            nativeMethodsDeclared = dexHierarchy.nativeMethods.size,
+            nativeMethodsMatchingRootExports = nativeMethodMatches,
+            nativeMethodsWithoutRootExport = dexHierarchy.nativeMethods.size - nativeMethodMatches.size,
+            jniOnLoadExported = jniOnLoadExported,
+            nativeActivityEntryExported = nativeActivityEntryExported,
+            nativeSymbolAnalysisDiagnostic = imported.gameLibraryDynamicSymbolParseDiagnostic,
             signerMatchesInstalledGame = signerVerified,
             status = status,
             explanation = explanation
@@ -209,6 +231,12 @@ internal object MinecraftRuntimePreflight {
         parsedDexFiles = 0,
         activitySuperclasses = emptyList(),
         dexAnalysisDiagnostics = emptyList(),
+        nativeMethodsDeclared = 0,
+        nativeMethodsMatchingRootExports = emptyList(),
+        nativeMethodsWithoutRootExport = 0,
+        jniOnLoadExported = false,
+        nativeActivityEntryExported = false,
+        nativeSymbolAnalysisDiagnostic = null,
         signerMatchesInstalledGame = false,
         status = MinecraftPackagePreflight.Status.INVALID_ARCHIVE,
         explanation = message
