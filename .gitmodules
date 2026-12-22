@@ -1,0 +1,3 @@
+[submodule "app/src/main/cpp/sweetloader"]
+	path = app/src/main/cpp/sweetloader
+	url = https://github.com/ChimeraAnt-DEV/SweetLoader.git

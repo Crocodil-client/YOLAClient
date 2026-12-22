@@ -4,7 +4,7 @@ YOLA is a standalone Android launcher project for Minecraft Bedrock. Its longer-
 
 ## Current version
 
-- App version: **0.8.1** (versionCode 18)
+- App version: **0.8.2** (versionCode 19)
 - Android application ID: `com.yola.client`
 - Minimum Android version: Android 9 (API 28)
 - Compile / target SDK: 35
@@ -28,6 +28,7 @@ The launcher version shown in the UI is read from the generated Android `BuildCo
 - Excludes imported APKs and extracted runtime libraries from cloud backups and device-to-device backup transfers, while leaving profiles and ordinary app settings eligible for backup.
 - Parses `DT_NEEDED` and `DT_SONAME` metadata and produces a dependency-first inventory for packaged libraries. Dependencies absent from the APK remain explicitly unresolved; YOLA does not guess that Android provides them.
 - Loads the Rust core in the YOLA process to validate and persist module profiles.
+- Builds the pinned Apache-2.0 SweetLoader native backend for `arm64-v8a` and includes YOLA JNI lifecycle/input/menu adapters. The backend is loaded only by the future in-process game host; it is not attached to the installed Minecraft app.
 - Provides an in-app ClickGUI-style module manager with category filters, search, persistent toggles and Rust-side profile validation; these controls currently configure the YOLA lab, not Minecraft.
 - Provides up to eight named module profiles. Profiles can be created from the active configuration, switched, deleted (the final profile is protected), exported as JSON to the clipboard, and imported after Rust-side schema and module validation.
 - Synchronizes the HUD editor's crosshair-size setting with the in-app preview so the two YOLA screens show the same value.
@@ -37,21 +38,21 @@ The launcher version shown in the UI is read from the generated Android `BuildCo
 
 Profile import/export currently covers the module configuration JSON. HUD widget positions remain device-local layout preferences and are not yet bundled into exported profiles.
 
-Details of the APK import pipeline and its limitations are in [docs/GAME_APK_IMPORT.md](docs/GAME_APK_IMPORT.md).
+Details of the APK import pipeline and its limitations are in [docs/GAME_APK_IMPORT.md](docs/GAME_APK_IMPORT.md). The native game-runtime integration status and remaining host requirements are documented in [docs/ANDROID_GAME_RUNTIME.md](docs/ANDROID_GAME_RUNTIME.md).
 
 ## Not implemented yet
 
 The following are **not** available in this build:
 
 - Hosting or launching the imported APK as a game inside YOLA.
-- A native Minecraft Bedrock runtime or a verified GameActivity / native preloader integration.
+- A hosted Bedrock GameActivity and APK class/runtime handoff. The arm64 SweetLoader backend is bundled, but the launcher does not load it into a game process yet.
 - Loading the imported native libraries into Minecraft.
 - In-game ClickGUI, HUD rendering, player/world data access, or modules that affect the Minecraft game.
 - Split APK sets, XAPK/APKS containers, OBB files, or installation of imported APKs.
 
-The **Launch Minecraft** action starts the already-installed Minecraft app as a separate Android application. Importing an APK only stores and inspects it; it does not install or launch that imported copy.
+The **Launch Minecraft** action starts the already-installed Minecraft app as a separate Android application. Importing an APK only stores and inspects it; it does not install or launch that imported copy. YOLA 0.8.2 packages the native SweetLoader backend, but the hosted game Activity and APK class/runtime handoff are not implemented yet, so the native backend is not loaded by the launcher and no in-game menu/HUD is active in this build.
 
-Android isolates applications in separate processes and UIDs. A normal launcher APK cannot use public Android APIs to load its own native library into the private process of another installed app. YOLA therefore does not perform process injection, memory patching, or modification of Minecraft files.
+Android isolates applications in separate processes and UIDs. YOLA does not inject into or modify the separately installed Minecraft app. The planned native hooks are restricted to a YOLA-owned process hosting the imported game; YOLA does not patch the imported APK or its on-disk binaries.
 
 ## Compatibility and trust
 
@@ -63,7 +64,7 @@ A signing-identity match against the locally installed Minecraft package is a lo
 
 ## Build and CI
 
-GitHub Actions builds the Rust core for Android, runs Rust tests, runs Android unit tests, builds debug and unsigned release APKs, and checks that both APK manifests contain the expected YOLA package ID, version name and version code. If all release-signing secrets are configured, CI additionally signs a separate release APK and verifies its APK signature. Without those secrets, CI publishes only the unsigned release APK.
+GitHub Actions checks out the pinned SweetLoader submodule, builds the native arm64 backend with CMake/NDK, builds the Rust core for Android, runs Rust and Android unit tests, builds debug and unsigned release APKs, and checks the package metadata plus the presence of `libsweetloader.so` in the arm64 APK. If all release-signing secrets are configured, CI additionally signs a separate release APK and verifies its APK signature. Without those secrets, CI publishes only the unsigned release APK.
 
 The workflow pins Gradle 8.14.8 and uses the Gradle Actions cache, rather than relying on the runner's preinstalled Gradle version.
 

@@ -2,6 +2,8 @@
 
 ## What is implemented
 
+YOLA 0.8.2 pins and builds the Apache-2.0 SweetLoader native backend for `arm64-v8a`. YOLA-side JNI adapters expose its in-process activity, touch, menu, and deferred frame-hook lifecycle. The loader is not yet invoked by the launcher because the hosted Bedrock Activity is still missing; this build therefore does not claim an in-game menu or HUD.
+
 YOLA 0.7.0 adds a single-APK import flow for a user-provided Minecraft Bedrock package.
 
 YOLA 0.7.1 adds a device preflight panel showing the Android API level, supported ABIs, system-reported OpenGL ES version, physical RAM and free private storage. Its RAM, graphics and storage thresholds are preliminary YOLA heuristics only; they are not official Minecraft compatibility requirements and do not certify a device.
@@ -54,8 +56,9 @@ The existing "Launch Minecraft" action still opens an already-installed Minecraf
 
 1. Add a signature-verification policy for the supported official Bedrock package.
 2. Extract and validate the required game files into an isolated version directory.
-3. Port the hosted game Activity and native preloader lifecycle from the selected upstream base, preserving third-party notices and auditing every submodule/dependency license.
-4. Connect the native game's GL present boundary to YOLA's Dear ImGui menu.
-5. Gate all game-specific adapters by the exact package build and verified runtime signatures.
+3. Implement the hosted Bedrock Activity/class-loading boundary without redistributing Mojang-owned Java code; verify it against a user-owned APK and keep it in YOLA's process.
+4. Load SweetLoader from that hosted Activity, arm its deferred present-boundary installation, and drive the frame pump/input bridge from the game lifecycle.
+5. Add YOLA-owned, signed, build-specific hook rules only after their provenance and compatibility are verified; keep unsupported game-data modules disabled.
+6. Connect YOLA's module catalogue and HUD settings to the in-game menu.
 
 Do not mark an imported game as launchable until the host boot, world-entry, clean-exit and relaunch checks pass on a physical device.
