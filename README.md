@@ -4,7 +4,7 @@ YOLA is a standalone Android launcher project for Minecraft Bedrock. Its longer-
 
 ## Current version
 
-- App version: **0.8.6** (versionCode 23)
+- App version: **0.8.7** (versionCode 24)
 - Android application ID: `com.yola.client`
 - Minimum Android version: Android 9 (API 28)
 - Compile / target SDK: 35
@@ -27,6 +27,7 @@ The launcher version shown in the UI is read from the generated Android `BuildCo
 - Removes superseded imported APKs and extracted native-library directories only after the replacement metadata has been synchronously saved; cleanup is constrained to YOLA's private import/runtime folders.
 - Excludes imported APKs and extracted runtime libraries from cloud backups and device-to-device backup transfers, while leaving profiles and ordinary app settings eligible for backup.
 - Parses `DT_NEEDED` and `DT_SONAME` metadata and produces a dependency-first inventory for packaged libraries. Dependencies absent from the APK remain explicitly unresolved; YOLA does not guess that Android provides them.
+- Reads defined exported ELF64 function symbols from `.dynsym` through SysV `DT_HASH` or GNU `DT_GNU_HASH`; highlights possible `JNI_OnLoad`, `ANativeActivity_onCreate` and `Java_*` entry symbols without executing or calling them.
 - Loads the Rust core in the YOLA process to validate and persist module profiles.
 - Inspects imported APK DEX files, declared Android Activities, Application class and `android.app.lib_name` metadata without executing imported code or loading its native libraries.
 - Performs bounded, read-only DEX 035–040 class-table analysis to trace declared Activity superclasses and distinguish GameActivity / NativeActivity / ordinary Activity ancestry; DEX 041 is reported unsupported rather than misparsed.
@@ -65,7 +66,7 @@ A signing-identity match against the locally installed Minecraft package is a lo
 
 ## Build and CI
 
-GitHub Actions checks out the pinned SweetLoader submodule, builds the native arm64 backend with CMake/NDK, builds the Rust core for Android, runs Rust and Android unit tests, builds debug and unsigned release APKs, and checks the package metadata plus the presence of `libsweetloader.so` in the arm64 APK. If all release-signing secrets are configured, CI additionally signs a separate release APK and verifies its APK signature. Without those secrets, CI publishes only the unsigned release APK.
+GitHub Actions builds the Rust core for Android, runs Rust core and Android unit tests, builds debug and optimized unsigned release APKs, and verifies the package ID and version metadata. If all release-signing secrets are configured, CI additionally signs a separate release APK and verifies its APK signature. Without those secrets, CI publishes only the unsigned release APK.
 
 The workflow pins Gradle 8.14.8 and uses the Gradle Actions cache, rather than relying on the runner's preinstalled Gradle version.
 

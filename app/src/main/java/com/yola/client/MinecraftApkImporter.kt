@@ -29,6 +29,9 @@ data class ImportedMinecraftApk(
     val gameLibrarySizeBytes: Long,
     val gameLibrarySoname: String?,
     val gameLibraryNeededLibraries: List<String>,
+    val gameLibraryDynamicSymbolCount: Int?,
+    val gameLibraryExportedFunctionSymbols: List<String>,
+    val gameLibraryDynamicSymbolParseDiagnostic: String?,
     val nativeLoadOrder: List<String>,
     val nonPackagedDependencies: List<String>,
     val nativeLibraryDirectory: String,
@@ -77,7 +80,10 @@ object MinecraftApkImporter {
             ElfLibraryDescription(
                 fileName = library.fileName,
                 soname = dynamic.soname,
-                neededLibraries = dynamic.neededLibraries
+                neededLibraries = dynamic.neededLibraries,
+                dynamicSymbolCount = dynamic.dynamicSymbolCount,
+                exportedFunctionSymbols = dynamic.exportedFunctionSymbols,
+                dynamicSymbolParseDiagnostic = dynamic.dynamicSymbolParseDiagnostic
             )
         }
         val gameLibraryDescription = libraryDescriptions.first {
@@ -106,6 +112,9 @@ object MinecraftApkImporter {
             gameLibrarySizeBytes = nativeSnapshot.gameLibrary.sizeBytes,
             gameLibrarySoname = gameLibraryDescription.soname,
             gameLibraryNeededLibraries = gameLibraryDescription.neededLibraries,
+            gameLibraryDynamicSymbolCount = gameLibraryDescription.dynamicSymbolCount,
+            gameLibraryExportedFunctionSymbols = gameLibraryDescription.exportedFunctionSymbols,
+            gameLibraryDynamicSymbolParseDiagnostic = gameLibraryDescription.dynamicSymbolParseDiagnostic,
             nativeLoadOrder = loadPlan.orderedPackagedLibraries,
             nonPackagedDependencies = loadPlan.nonPackagedDependencies,
             nativeLibraryDirectory = nativeSnapshot.directory.absolutePath,
@@ -218,7 +227,10 @@ object MinecraftApkImporter {
                 ElfLibraryDescription(
                     fileName = library.fileName,
                     soname = dynamic.soname,
-                    neededLibraries = dynamic.neededLibraries
+                    neededLibraries = dynamic.neededLibraries,
+                    dynamicSymbolCount = dynamic.dynamicSymbolCount,
+                    exportedFunctionSymbols = dynamic.exportedFunctionSymbols,
+                    dynamicSymbolParseDiagnostic = dynamic.dynamicSymbolParseDiagnostic
                 )
             }
             val gameLibraryDescription = libraryDescriptions.first {
@@ -250,6 +262,9 @@ object MinecraftApkImporter {
                 gameLibrarySizeBytes = gameLibrary.sizeBytes,
                 gameLibrarySoname = gameLibraryDescription.soname,
                 gameLibraryNeededLibraries = gameLibraryDescription.neededLibraries,
+                gameLibraryDynamicSymbolCount = gameLibraryDescription.dynamicSymbolCount,
+                gameLibraryExportedFunctionSymbols = gameLibraryDescription.exportedFunctionSymbols,
+                gameLibraryDynamicSymbolParseDiagnostic = gameLibraryDescription.dynamicSymbolParseDiagnostic,
                 nativeLoadOrder = loadPlan.orderedPackagedLibraries,
                 nonPackagedDependencies = loadPlan.nonPackagedDependencies,
                 nativeLibraryDirectory = nativeSnapshot.directory.absolutePath,

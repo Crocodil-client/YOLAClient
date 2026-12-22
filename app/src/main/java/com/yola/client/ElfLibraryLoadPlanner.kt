@@ -3,7 +3,10 @@ package com.yola.client
 internal data class ElfLibraryDescription(
     val fileName: String,
     val soname: String?,
-    val neededLibraries: List<String>
+    val neededLibraries: List<String>,
+    val dynamicSymbolCount: Int? = null,
+    val exportedFunctionSymbols: List<String> = emptyList(),
+    val dynamicSymbolParseDiagnostic: String? = null
 )
 
 internal data class ElfLibraryLoadPlan(

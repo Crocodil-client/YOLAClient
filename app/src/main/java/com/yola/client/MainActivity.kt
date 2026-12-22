@@ -572,6 +572,34 @@ private fun YolaLauncherApp(
                                     lineHeight = 16.sp
                                 )
                                 Text(
+                                    "ELF .dynsym: ${importedGame.gameLibraryDynamicSymbolCount?.toString() ?: "не найден"} символов • ${importedGame.gameLibraryExportedFunctionSymbols.size} видимых функций",
+                                    color = Muted,
+                                    fontSize = 11.sp,
+                                    lineHeight = 16.sp
+                                )
+                                val nativeEntrySymbols = importedGame.gameLibraryExportedFunctionSymbols
+                                    .filter { it == "JNI_OnLoad" || it == "ANativeActivity_onCreate" || it.startsWith("Java_") }
+                                Text(
+                                    "Экспортированные JNI/Activity кандидаты: ${nativeEntrySymbols.take(6).joinToString(", ").ifBlank { "не найдены" }}",
+                                    color = Muted,
+                                    fontSize = 11.sp,
+                                    lineHeight = 16.sp
+                                )
+                                importedGame.gameLibraryDynamicSymbolParseDiagnostic?.let { diagnostic ->
+                                    Text(
+                                        "ELF .dynsym: $diagnostic",
+                                        color = Color(0xFFFFC2CE),
+                                        fontSize = 11.sp,
+                                        lineHeight = 16.sp
+                                    )
+                                }
+                                Text(
+                                    "Экспорт символа не подтверждает совместимость ABI и не означает, что его можно безопасно вызвать из YOLA.",
+                                    color = Muted,
+                                    fontSize = 11.sp,
+                                    lineHeight = 16.sp
+                                )
+                                Text(
                                     "План packaged .so: ${importedGame.nativeLoadOrder.take(5).joinToString(" → ")}${if (importedGame.nativeLoadOrder.size > 5) " → …" else ""}",
                                     color = Muted,
                                     fontSize = 11.sp,

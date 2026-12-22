@@ -1,21 +1,21 @@
 # Android Bedrock host: verified boundary
 
-## Current state (YOLA 0.8.6)
+## Current state (YOLA 0.8.7)
 
 YOLA imports and verifies a user-provided single APK, extracts the ARM64 `.so` files into private storage, validates each ELF header and hash, and performs read-only inspection of the APK's DEX and manifest metadata.
 
 The preflight reports:
-- DEX class-superclass chains for declared Activity classes, read from the DEX `string_ids`, `type_ids` and `class_defs` tables;
-- whether a declared Activity statically inherits from Android `GameActivity`, `NativeActivity`, or ordinary `Activity`;
-- DEX parse diagnostics. The bounded scanner supports standard DEX 035–040; experimental DEX 041 container files are reported as unsupported.
 - APK SHA-256 and package ID;
 - DEX entries such as `classes.dex` / `classes2.dex`;
-- the Application class, if declared;
-- the Activity classes declared in the archive manifest;
-- the `android.app.lib_name` metadata value from Activity-level declarations (preferred) or the Application metadata fallback;
+- the Application class and declared Activity classes, if present;
+- Activity-level `android.app.lib_name` metadata, with Application metadata as a fallback;
+- DEX class-superclass chains from `string_ids`, `type_ids` and `class_defs`, identifying declared `GameActivity`, `NativeActivity` or ordinary `Activity` ancestry where resolvable;
+- DEX parse diagnostics. The bounded scanner supports standard DEX 035–040; DEX 041 container files are intentionally unsupported;
+- the ELF64 dynamic symbol count and externally visible function exports from `.dynsym`, when SysV `DT_HASH` or GNU `DT_GNU_HASH` metadata is present;
+- candidate exported names such as `JNI_OnLoad`, `ANativeActivity_onCreate` and `Java_*`, as static evidence only;
 - whether the imported signing identity matched the Minecraft package installed on the same device.
 
-It does **not** create a DEX class loader, define imported classes, instantiate an imported Activity, execute DEX code, load native libraries, or start Minecraft. The hierarchy check is static structural evidence only; a `GameActivity` superclass does not establish that a host can safely reuse the game Activity or native startup lifecycle.
+It does **not** create a DEX class loader, define imported classes, instantiate an imported Activity, execute DEX code, load native libraries, call any ELF symbol, or start Minecraft. Malformed optional ELF symbol/hash metadata is shown as a diagnostic and does not block otherwise valid dependency inventory. The hierarchy check is static structural evidence only; a `GameActivity` superclass does not establish that a host can safely reuse the game Activity or native startup lifecycle.
 
 ## Static DEX analysis limits
 
