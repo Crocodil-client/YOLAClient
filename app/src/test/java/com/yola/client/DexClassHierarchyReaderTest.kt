@@ -145,6 +145,22 @@ class DexClassHierarchyReaderTest {
     }
 
     @Test
+    fun rejectsProtoShortyThatDoesNotMatchParameterAndReturnTypes() {
+        val corrupted = syntheticDexWithNativeMethod(
+            owner = "Lcom/mojang/minecraftpe/MainActivity;",
+            methodName = "nativeStart",
+            parameterDescriptors = emptyList(),
+            returnDescriptor = "V"
+        )
+        val buffer = ByteBuffer.wrap(corrupted).order(ByteOrder.LITTLE_ENDIAN)
+        val protoIdsOffset = buffer.getInt(76)
+        buffer.putInt(protoIdsOffset, 0)
+
+        val failure = runCatching { DexClassHierarchyReader.parse(corrupted) }.exceptionOrNull()
+        assertTrue(failure is IllegalArgumentException)
+    }
+
+    @Test
     fun ignoresNonNativeMethodsInClassData() {
         val bytes = syntheticDexWithNativeMethod(
             owner = "Lcom/mojang/minecraftpe/MainActivity;",
@@ -166,6 +182,14 @@ class DexClassHierarchyReaderTest {
         assertEquals(
             "caf_000e9",
             JniSymbolNameEncoder.mangle("café")
+        )
+        assertEquals(
+            "A_0002eB_0002dC",
+            JniSymbolNameEncoder.mangle("A.B-C")
+        )
+        assertEquals(
+            "_0003cinit_0003e",
+            JniSymbolNameEncoder.mangle("<init>")
         )
     }
 

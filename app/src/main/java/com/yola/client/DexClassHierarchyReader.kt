@@ -84,7 +84,7 @@ internal object JniSymbolNameEncoder {
                 ';' -> append("_2")
                 '[' -> append("_3")
                 '/' -> append('_')
-                in '\u0000'..'\u007f' -> append(char)
+                in 'A'..'Z', in 'a'..'z', in '0'..'9' -> append(char)
                 else -> append("_0").append(char.code.toString(16).padStart(4, '0'))
             }
         }
@@ -338,7 +338,7 @@ internal object DexClassHierarchyReader {
             val shortyIndex = readU32(buffer, itemOffset)
             val returnTypeIndex = readU32(buffer, itemOffset + 4)
             val parametersOffset = readU32(buffer, itemOffset + 8)
-            stringAt(shortyIndex)
+            val shorty = stringAt(shortyIndex)
             require(returnTypeIndex < typeCount) { "proto_id return type index is out of bounds" }
             val returnType = typeDescriptors[returnTypeIndex.toInt()]
             val parameters = if (parametersOffset == 0L) {
@@ -362,6 +362,13 @@ internal object DexClassHierarchyReader {
                         require(it != "V") { "proto parameters cannot have the void type" }
                     }
                 }
+            }
+            val expectedShorty = buildString {
+                append(shortyTypeCode(returnType))
+                parameters.forEach { append(shortyTypeCode(it)) }
+            }
+            require(shorty == expectedShorty) {
+                "proto_id shorty descriptor does not match its types"
             }
             DexPrototype(parameters, returnType)
         }
@@ -484,6 +491,7 @@ internal object DexClassHierarchyReader {
         skipEncodedFields(instanceFieldCount)
 
         val result = mutableListOf<DexNativeMethod>()
+        val seenMethodIndices = HashSet<Long>()
         fun readEncodedMethods(count: Long) {
             var previousIndex = 0L
             repeat(count.toInt()) {
@@ -499,6 +507,9 @@ internal object DexClassHierarchyReader {
                 previousIndex += diff
                 require(previousIndex < methodIds.size.toLong()) {
                     "encoded_method index is out of bounds"
+                }
+                require(seenMethodIndices.add(previousIndex)) {
+                    "class_data direct/virtual method index is duplicated"
                 }
                 val method = methodIds[previousIndex.toInt()]
                 require(method.classIndex == classIndex) {
@@ -624,6 +635,9 @@ internal object DexClassHierarchyReader {
 
     private fun readU32(buffer: ByteBuffer, offset: Int): Long =
         buffer.getInt(offset).toLong() and 0xffff_ffffL
+
+    private fun shortyTypeCode(descriptor: String): Char =
+        if (descriptor.startsWith("L") || descriptor.startsWith("[")) 'L' else descriptor.single()
 
     private fun isClassDescriptor(value: String): Boolean {
         if (value.length < 3 || !value.startsWith("L") || !value.endsWith(";")) return false
