@@ -1,10 +1,13 @@
 # Android Bedrock host: verified boundary
 
-## Current state (YOLA 0.8.3)
+## Current state (YOLA 0.8.5)
 
 YOLA imports and verifies a user-provided single APK, extracts the ARM64 `.so` files into private storage, validates each ELF header and hash, and performs read-only inspection of the APK's DEX and manifest metadata.
 
 The preflight reports:
+- DEX class-superclass chains for declared Activity classes, read from the DEX `string_ids`, `type_ids` and `class_defs` tables;
+- whether a declared Activity statically inherits from Android `GameActivity`, `NativeActivity`, or ordinary `Activity`;
+- DEX parse diagnostics. The bounded scanner supports standard DEX 035–040; experimental DEX 041 container files are reported as unsupported.
 - APK SHA-256 and package ID;
 - DEX entries such as `classes.dex` / `classes2.dex`;
 - the Application class, if declared;
@@ -12,7 +15,11 @@ The preflight reports:
 - the `android.app.lib_name` metadata value from Activity-level declarations (preferred) or the Application metadata fallback;
 - whether the imported signing identity matched the Minecraft package installed on the same device.
 
-It does **not** create a DEX class loader, define imported classes, instantiate an imported Activity, execute DEX code, load native libraries, or start Minecraft.
+It does **not** create a DEX class loader, define imported classes, instantiate an imported Activity, execute DEX code, load native libraries, or start Minecraft. The hierarchy check is static structural evidence only; a `GameActivity` superclass does not establish that a host can safely reuse the game Activity or native startup lifecycle.
+
+## Static DEX analysis limits
+
+The hierarchy reader supports DEX versions 035–040 and applies size limits of 64 MiB per DEX, 128 MiB total and 128 DEX entries. It reads only the header, string IDs, type IDs and class definitions. It does not verify bytecode instructions, annotations, class initializers, or JNI contracts. DEX 041 uses a container format and is deliberately reported as unsupported rather than misparsed. See the [AOSP DEX format specification](https://source.android.com/docs/core/runtime/dex-format).
 
 ## Why DEX loading is not Activity hosting
 

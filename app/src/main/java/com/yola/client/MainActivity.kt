@@ -623,6 +623,27 @@ private fun YolaLauncherApp(
                                         lineHeight = 16.sp
                                     )
                                     Text(
+                                        "DEX разобрано: ${report.parsedDexFiles} из ${report.dexEntries.size}",
+                                        color = Muted,
+                                        fontSize = 11.sp
+                                    )
+                                    report.activitySuperclasses.take(4).forEach { hierarchy ->
+                                        Text(
+                                            "Иерархия Activity: $hierarchy",
+                                            color = Muted,
+                                            fontSize = 11.sp,
+                                            lineHeight = 16.sp
+                                        )
+                                    }
+                                    report.dexAnalysisDiagnostics.take(3).forEach { diagnostic ->
+                                        Text(
+                                            "DEX-проверка: $diagnostic",
+                                            color = Color(0xFFFFC2CE),
+                                            fontSize = 11.sp,
+                                            lineHeight = 16.sp
+                                        )
+                                    }
+                                    Text(
                                         "Application class: ${report.applicationClass ?: "не объявлен"}",
                                         color = Muted,
                                         fontSize = 11.sp,

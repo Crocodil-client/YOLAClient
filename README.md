@@ -4,7 +4,7 @@ YOLA is a standalone Android launcher project for Minecraft Bedrock. Its longer-
 
 ## Current version
 
-- App version: **0.8.4** (versionCode 21)
+- App version: **0.8.5** (versionCode 22)
 - Android application ID: `com.yola.client`
 - Minimum Android version: Android 9 (API 28)
 - Compile / target SDK: 35
@@ -29,6 +29,7 @@ The launcher version shown in the UI is read from the generated Android `BuildCo
 - Parses `DT_NEEDED` and `DT_SONAME` metadata and produces a dependency-first inventory for packaged libraries. Dependencies absent from the APK remain explicitly unresolved; YOLA does not guess that Android provides them.
 - Loads the Rust core in the YOLA process to validate and persist module profiles.
 - Inspects imported APK DEX files, declared Android Activities, Application class and `android.app.lib_name` metadata without executing imported code or loading its native libraries.
+- Performs bounded, read-only DEX 035–040 class-table analysis to trace declared Activity superclasses and distinguish GameActivity / NativeActivity / ordinary Activity ancestry; DEX 041 is reported unsupported rather than misparsed.
 - Provides an in-app ClickGUI-style module manager with category filters, search, persistent toggles and Rust-side profile validation; these controls currently configure the YOLA lab, not Minecraft.
 - Provides up to eight named module profiles. Profiles can be created from the active configuration, switched, deleted (the final profile is protected), exported as JSON to the clipboard, and imported after Rust-side schema and module validation.
 - Synchronizes the HUD editor's crosshair-size setting with the in-app preview so the two YOLA screens show the same value.

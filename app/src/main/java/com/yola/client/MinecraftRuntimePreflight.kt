@@ -22,6 +22,9 @@ internal data class MinecraftPackagePreflight(
     val dexEntries: List<String>,
     val nativeLibraryName: String?,
     val nativeLibraryMetadata: List<String>,
+    val parsedDexFiles: Int,
+    val activitySuperclasses: List<String>,
+    val dexAnalysisDiagnostics: List<String>,
     val signerMatchesInstalledGame: Boolean,
     val status: Status,
     val explanation: String
@@ -96,6 +99,19 @@ internal object MinecraftRuntimePreflight {
         val applicationClass = packageInfo.applicationInfo?.className
             ?.takeIf { it.isNotBlank() }
             ?.let { normalizeComponentName(packageName, it) }
+        val dexHierarchy = runCatching {
+            DexClassHierarchyReader.readArchive(apk)
+        }.getOrElse { failure ->
+            DexClassHierarchySnapshot(
+                superclasses = emptyMap(),
+                parsedDexFiles = 0,
+                diagnostics = listOf(failure.message ?: "Не удалось прочитать DEX-таблицы.")
+            )
+        }
+        val activitySuperclasses = activities.map { activityName ->
+            val report = dexHierarchy.inspectActivity(activityName)
+            "${report.kind}: ${report.chain.joinToString(" → ")}"
+        }
         val nativeLibraryMetadata = buildList {
             val applicationLibrary = runCatching {
                 packageInfo.applicationInfo?.metaData
@@ -149,6 +165,9 @@ internal object MinecraftRuntimePreflight {
             dexEntries = dexEntries,
             nativeLibraryName = nativeLibraryName,
             nativeLibraryMetadata = nativeLibraryMetadata,
+            parsedDexFiles = dexHierarchy.parsedDexFiles,
+            activitySuperclasses = activitySuperclasses,
+            dexAnalysisDiagnostics = dexHierarchy.diagnostics,
             signerMatchesInstalledGame = signerVerified,
             status = status,
             explanation = explanation
@@ -187,6 +206,9 @@ internal object MinecraftRuntimePreflight {
         dexEntries = emptyList(),
         nativeLibraryName = null,
         nativeLibraryMetadata = emptyList(),
+        parsedDexFiles = 0,
+        activitySuperclasses = emptyList(),
+        dexAnalysisDiagnostics = emptyList(),
         signerMatchesInstalledGame = false,
         status = MinecraftPackagePreflight.Status.INVALID_ARCHIVE,
         explanation = message
