@@ -22,8 +22,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-        with:
-          submodules: recursive
 
       - name: Read Android app version
         shell: bash
@@ -62,8 +60,8 @@ jobs:
         with:
           packages: platform-tools
 
-      - name: Install Android native build tools
-        run: sdkmanager "ndk;27.2.12479018" "cmake;3.22.1"
+      - name: Install Android NDK
+        run: sdkmanager "ndk;27.2.12479018"
 
       - name: Build Rust core for Android
         working-directory: native/yola_core
@@ -78,51 +76,10 @@ jobs:
       - name: Run Android unit tests
         run: gradle :app:testDebugUnitTest
 
-      - name: Build in-process native game backend
-        run: gradle :app:externalNativeBuildDebug
-
       - name: Verify SweetLoader JNI exports
         shell: bash
         run: |
-          set -euo pipefail
-          LIBRARY="$(find app -type f -name libsweetloader.so -print -quit)"
-          test -n "$LIBRARY"
-          test -s "$LIBRARY"
-          case "$LIBRARY" in
-            *arm64-v8a*) ;;
-            *) echo "SweetLoader was not built for arm64-v8a: $LIBRARY" >&2; exit 1 ;;
-          esac
-          LLVM_NM="$ANDROID_SDK_ROOT/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
-          test -x "$LLVM_NM"
-          "$LLVM_NM" -D --defined-only "$LIBRARY" > "$RUNNER_TEMP/yola-sweetloader-symbols.txt"
-          for symbol in \
-            JNI_OnLoad \
-            Java_org_chimeramc_client_preloader_PreloaderInput_nativeSetActivity \
-            Java_org_chimeramc_client_preloader_PreloaderInput_nativeClearActivity \
-            Java_org_chimeramc_client_preloader_PreloaderInput_nativeOnTouch \
-            Java_org_chimeramc_client_preloader_PreloaderInput_nativeOnKeyEvent \
-            Java_org_chimeramc_client_preloader_PreloaderInput_nativeOnTextInput \
-            Java_org_chimeramc_client_preloader_PreloaderInput_nativeOnMouse \
-            Java_org_chimeramc_client_preloader_PreloaderMenu_nativeInstallMenu \
-            Java_org_chimeramc_client_preloader_PreloaderMenu_nativeIsMenuLive \
-            Java_org_chimeramc_client_preloader_PreloaderMenu_nativeIsMenuOpen \
-            Java_org_chimeramc_client_preloader_PreloaderMenu_nativeMenuStatus \
-            Java_org_chimeramc_client_preloader_PreloaderMenu_nativeSetMenuOpen \
-            Java_org_chimeramc_client_preloader_PreloaderMenu_nativePushTouch \
-            Java_org_chimeramc_client_preloader_PreloaderMenu_nativeSetCatalogue \
-            Java_org_chimeramc_client_preloader_PreloaderMenu_nativeDrainEvents \
-            Java_org_chimeramc_client_core_mods_ModManager_nativeEnableLoadedMods \
-            Java_org_chimeramc_client_core_mods_ModManager_nativePumpGameHookInstall; do
-            grep -Eq "[[:space:]]${symbol}$" "$RUNNER_TEMP/yola-sweetloader-symbols.txt" || {
-              echo "Missing SweetLoader JNI export: ${symbol}" >&2
-              exit 1
-            }
-          done
-
-      - name: Build Debug APK
-        run: gradle :app:assembleDebug
-
-      - name: Build optimized Release APK
+          set -euo piplease APK
         run: gradle :app:assembleRelease
 
       - name: Verify APK package and version metadata
@@ -140,8 +97,7 @@ jobs:
             test "$PACKAGE_ID" = "com.yola.client"
             test "$VERSION_NAME" = "$YOLA_VERSION_NAME"
             test "$VERSION_CODE" = "$YOLA_VERSION_CODE"
-            unzip -l "$APK" | grep -q "lib/arm64-v8a/libsweetloader.so"
-            echo "Verified $APK: $PACKAGE_ID $VERSION_NAME ($VERSION_CODE), SweetLoader arm64 backend present"
+            echo "Verified $APK: $PACKAGE_ID $VERSION_NAME ($VERSION_CODE)"
           done
 
       - name: Collect APKs

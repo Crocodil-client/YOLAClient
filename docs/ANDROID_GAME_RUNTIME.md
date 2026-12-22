@@ -1,43 +1,44 @@
-# YOLA Android game runtime
+# Android Bedrock host: verified boundary
 
-## Milestone 0.8.2
+## Current state (YOLA 0.8.3)
 
-YOLA pins the Apache-2.0 [SweetLoader](https://github.com/ChimeraAnt-DEV/SweetLoader) source as a Git submodule at commit `437925a58638736476393938dd1d2a1a788a9aa4`. CMake/NDK builds `libsweetloader.so` for `arm64-v8a`. The ordinary YOLA launcher remains buildable for `armeabi-v7a`, where the game backend is deliberately omitted.
+YOLA imports and verifies a user-provided single APK, extracts the ARM64 `.so` files into private storage, validates each ELF header and hash, and performs read-only inspection of the APK's DEX and manifest metadata.
 
-YOLA includes a narrow Java/JNI compatibility surface and a `YolaNativeRuntime` coordinator. It routes touch, key, text, and mouse input to the native bridge and can translate the existing YOLA module catalogue to the native menu schema. Current YOLA demo entries are marked unavailable and disabled; they are not advertised as functioning Minecraft modules. It separates these stages:
+The preflight reports:
+- APK SHA-256 and package ID;
+- DEX entries such as `classes.dex` / `classes2.dex`;
+- the Application class, if declared;
+- the Activity classes declared in the archive manifest;
+- the `android.app.lib_name` metadata value, if present;
+- whether the imported signing identity matched the Minecraft package installed on the same device.
 
-1. Native backend packaged in the APK.
-2. Native backend loaded into the current YOLA process.
-3. YOLA-hosted game Activity attached.
-4. Native menu requested.
-5. Native menu actually live after a game frame has presented.
+It does **not** create a DEX class loader, define imported classes, instantiate an imported Activity, execute DEX code, load native libraries, or start Minecraft.
 
-The runtime API is not called by the launcher or by the old HUD preview. The generic menu adapter is not yet connected to a running Bedrock Activity. A future hosted game Activity must explicitly call `loadBackend()`, `attachGameActivity()`, `onGameFrame()`, forward menu touch, and detach during shutdown. No successful in-game launch is claimed in 0.8.2.
+## Why DEX loading is not Activity hosting
 
-## Rendering seam
+These Android APIs solve different tasks:
 
-SweetLoader's menu requests an in-process Dear ImGui menu and draws from its present boundary. The Android implementation resolves an already-loaded `libEGL.so` and hooks the exported `eglSwapBuffers`/damage-present boundary; the GLES context is current there. It reports the menu as unavailable when no suitable EGL present boundary is found (for example, a Vulkan-only path). The menu therefore does not create an Android overlay window.
+- [PackageManager.getPackageArchiveInfo](https://developer.android.com/reference/android/content/pm/PackageManager#getPackageArchiveInfo(java.lang.String,int)) parses package metadata from an APK archive.
+- [DexClassLoader](https://developer.android.com/reference/dalvik/system/DexClassLoader) loads classes from APK/JAR DEX files. It does not register the archive's manifest components with Android's package/component manager.
+- [GameActivity](https://developer.android.com/games/agdk/game-activity) is an Android Activity entry point for a game. Android launches the Activity declared by the host application's manifest; GameActivity also expects the native app glue and game code to be built/linked to its documented contract.
+- [Context.createPackageContext](https://developer.android.com/reference/android/content/Context#createPackageContext(java.lang.String,int)) creates a context for a package known to the system. It is not an API for registering an uninstalled APK as a package.
 
-The menu's present-boundary seam is distinct from game-specific Bedrock hooks. Pause-screen, HUD, player, world, and inventory data still require build-specific rules and runtime validation.
+Consequently, `DexClassLoader` plus a parsed manifest does not turn an uninstalled APK's `com.mojang.minecraftpe.MainActivity` into an Activity Android can launch inside YOLA. A generic public Android API for dynamically registering an arbitrary external APK's Activity was not found. I cannot confirm that the inspected Bedrock APK exposes a native startup ABI that a YOLA-owned Activity could call.
 
-## Explicit boundaries
+## Safety and compatibility boundary
 
-- No LeviLauncher, `.levipack`, manually imported Behavior Pack, Android system overlay, or modification of the installed Minecraft app.
-- The native backend is intended to be loaded only in a YOLA-owned process that hosts the imported, user-owned Bedrock runtime.
-- This milestone does not include the hosted `com.mojang.minecraftpe.MainActivity` class/runtime handoff. The importer still stores the APK and extracts libraries but does not load its DEX classes or launch it.
-- No YOLA-owned, signed, build-specific Bedrock signature-rule set is bundled yet. Game-data hooks remain unavailable until rules are created, signed, reviewed, and validated for an exact game build.
-- The native backend is only built for `arm64-v8a`. The 32-bit YOLA launcher remains available, but cannot host this native runtime.
-- No physical Android-device test, Samsung-device test, first-world-entry test, clean-exit test, or relaunch test is claimed.
+YOLA does not:
+- install or alter the imported APK;
+- inject code into the separately installed Minecraft process;
+- use inline hooks, memory patching, binary patching, or executable signature-scan hooks;
+- create a system overlay;
+- execute imported DEX as part of preflight;
+- load imported native libraries as part of preflight.
 
-## Next integration milestones
+The separately installed Minecraft app remains launchable through Android's normal package launch intent. The imported APK remains an inert private copy while no documented host contract exists.
 
-1. Build a host Activity/class-loading boundary for the user's licensed APK without redistributing Mojang-owned Java code.
-2. Resolve APK code/resources/system native dependencies in an isolated version directory and start the game in YOLA's process.
-3. Connect the host Activity lifecycle, input callbacks, and frame pump to `YolaNativeRuntime`.
-4. Create YOLA-owned signed signature rules for exact supported Bedrock builds; do not fetch or execute unsigned rules.
-5. Connect YOLA's real module catalogue and HUD settings to the in-game menu.
-6. Verify boot, world entry, pause/resume, rotation/input, clean exit, and relaunch on physical arm64 devices before claiming support.
+## Next research gate
 
-## Third-party notices
+For an exact, signer-verified Bedrock build, establish from the package itself and Android documentation whether its native code has a supported GameActivity/NativeActivity startup contract. Only then should a YOLA-owned Activity, native load order and lifecycle/input bridge be implemented. If there is no such documented contract, that build must remain unsupported rather than relying on hidden ActivityThread APIs or code hooks.
 
-The APK includes the SweetLoader Apache-2.0 license and NOTICE, plus license texts for the components listed by SweetLoader's NOTICE: Dear ImGui, GlossHook, nlohmann/json, Boost.PFR, magic_enum, fmt, and lunasvg. They are packaged under `assets/licenses/sweetloader/`.
+A successful APK compile is not proof of successful game startup. Device verification must include boot, world entry, pause/resume, rotation, input, clean exit and relaunch.

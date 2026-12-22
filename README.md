@@ -4,7 +4,7 @@ YOLA is a standalone Android launcher project for Minecraft Bedrock. Its longer-
 
 ## Current version
 
-- App version: **0.8.2** (versionCode 19)
+- App version: **0.8.3** (versionCode 20)
 - Android application ID: `com.yola.client`
 - Minimum Android version: Android 9 (API 28)
 - Compile / target SDK: 35
@@ -28,7 +28,7 @@ The launcher version shown in the UI is read from the generated Android `BuildCo
 - Excludes imported APKs and extracted runtime libraries from cloud backups and device-to-device backup transfers, while leaving profiles and ordinary app settings eligible for backup.
 - Parses `DT_NEEDED` and `DT_SONAME` metadata and produces a dependency-first inventory for packaged libraries. Dependencies absent from the APK remain explicitly unresolved; YOLA does not guess that Android provides them.
 - Loads the Rust core in the YOLA process to validate and persist module profiles.
-- Builds the pinned Apache-2.0 SweetLoader native backend for `arm64-v8a` and includes YOLA JNI lifecycle/input/menu adapters. The backend is loaded only by the future in-process game host; it is not attached to the installed Minecraft app.
+- Inspects imported APK DEX files, declared Android Activities, Application class and `android.app.lib_name` metadata without executing imported code or loading its native libraries.
 - Provides an in-app ClickGUI-style module manager with category filters, search, persistent toggles and Rust-side profile validation; these controls currently configure the YOLA lab, not Minecraft.
 - Provides up to eight named module profiles. Profiles can be created from the active configuration, switched, deleted (the final profile is protected), exported as JSON to the clipboard, and imported after Rust-side schema and module validation.
 - Synchronizes the HUD editor's crosshair-size setting with the in-app preview so the two YOLA screens show the same value.
@@ -45,14 +45,14 @@ Details of the APK import pipeline and its limitations are in [docs/GAME_APK_IMP
 The following are **not** available in this build:
 
 - Hosting or launching the imported APK as a game inside YOLA.
-- A hosted Bedrock GameActivity and APK class/runtime handoff. The arm64 SweetLoader backend is bundled, but the launcher does not load it into a game process yet.
+- A YOLA-owned Bedrock GameActivity/native glue host for the imported APK. DEX inventory alone does not register or launch an Activity declared by an uninstalled APK.
 - Loading the imported native libraries into Minecraft.
 - In-game ClickGUI, HUD rendering, player/world data access, or modules that affect the Minecraft game.
 - Split APK sets, XAPK/APKS containers, OBB files, or installation of imported APKs.
 
-The **Launch Minecraft** action starts the already-installed Minecraft app as a separate Android application. Importing an APK only stores and inspects it; it does not install or launch that imported copy. YOLA 0.8.2 packages the native SweetLoader backend, but the hosted game Activity and APK class/runtime handoff are not implemented yet, so the native backend is not loaded by the launcher and no in-game menu/HUD is active in this build.
+The **Launch Minecraft** action starts the already-installed Minecraft app as a separate Android application. Importing an APK stores it, extracts and verifies its ARM64 libraries, and performs read-only DEX/manifest inventory. Imported DEX and native libraries are not executed or loaded. No in-game menu/HUD is active in this build.
 
-Android isolates applications in separate processes and UIDs. YOLA does not inject into or modify the separately installed Minecraft app. The planned native hooks are restricted to a YOLA-owned process hosting the imported game; YOLA does not patch the imported APK or its on-disk binaries.
+Android isolates applications in separate processes and UIDs. YOLA does not inject into or modify the separately installed Minecraft app. YOLA also does not use inline hooks, executable signature-scan hooks, memory patching, or binary patching in an imported game process. The imported APK remains inert until a documented, build-compatible host contract is established.
 
 ## Compatibility and trust
 

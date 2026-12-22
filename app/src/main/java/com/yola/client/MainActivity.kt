@@ -90,6 +90,7 @@ class MainActivity : ComponentActivity() {
     private var modules by mutableStateOf<List<YolaModule>>(emptyList())
     private var moduleMessage by mutableStateOf<String?>(null)
     private var importedGame by mutableStateOf<ImportedMinecraftApk?>(null)
+    private var runtimePreflight by mutableStateOf<MinecraftPackagePreflight?>(null)
     private var isImportingGame by mutableStateOf(false)
     private var isRestoringImportedGame by mutableStateOf(false)
     private val importExecutor = Executors.newSingleThreadExecutor()
@@ -115,6 +116,7 @@ class MainActivity : ComponentActivity() {
                 modules = modules,
                 moduleMessage = moduleMessage,
                 importedGame = importedGame,
+                runtimePreflight = runtimePreflight,
                 isImportingGame = isImportingGame,
                 isRestoringImportedGame = isRestoringImportedGame,
                 onImportGameApk = ::openGameApkPicker,
@@ -283,9 +285,13 @@ class MainActivity : ComponentActivity() {
         isRestoringImportedGame = true
         importExecutor.execute {
             val result = runCatching { MinecraftApkImporter.restore(this) }
+            val preflight = result.getOrNull()?.let { imported ->
+                MinecraftRuntimePreflight.inspect(this, imported)
+            }
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
                     importedGame = result.getOrNull()
+                    runtimePreflight = preflight
                     isRestoringImportedGame = false
                     if (result.isFailure) {
                         statusMessage = "Не удалось проверить сохранённый APK: ${result.exceptionOrNull()?.message ?: "ошибка проверки"}"
@@ -313,8 +319,10 @@ class MainActivity : ComponentActivity() {
         importExecutor.execute {
             try {
                 val result = MinecraftApkImporter.import(this, uri)
+                val preflight = MinecraftRuntimePreflight.inspect(this, result)
                 runOnUiThread {
                     importedGame = result
+                    runtimePreflight = preflight
                     isImportingGame = false
                     statusMessage =
                         "APK Bedrock ${result.versionName} сохранён в приватной папке YOLA. Это пока не означает, что игра уже запускается через YOLA."
@@ -385,6 +393,7 @@ private fun YolaLauncherApp(
     modules: List<YolaModule>,
     moduleMessage: String?,
     importedGame: ImportedMinecraftApk?,
+    runtimePreflight: MinecraftPackagePreflight?,
     isImportingGame: Boolean,
     isRestoringImportedGame: Boolean,
     onImportGameApk: () -> Unit,
@@ -589,11 +598,54 @@ private fun YolaLauncherApp(
                                     lineHeight = 16.sp
                                 )
                                 Text(
-                                    "APK и ARM64 .so сохранены в приватном хранилище. Библиотеки пока не загружаются: игровой Activity/runtime ещё не подключён.",
+                                    "APK и ARM64 .so сохранены в приватном хранилище. Код игры не выполнялся, native-библиотеки не загружались.",
                                     color = Muted,
                                     fontSize = 11.sp,
                                     lineHeight = 16.sp
                                 )
+                                runtimePreflight?.let { report ->
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        "СТРУКТУРА APK",
+                                        color = Accent,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        "Статус: ${report.status}",
+                                        color = if (report.status == MinecraftPackagePreflight.Status.INVENTORY_ONLY) Success else Color(0xFFFFC2CE),
+                                        fontSize = 11.sp
+                                    )
+                                    Text(
+                                        "DEX: ${report.dexEntries.size} • ${report.dexEntries.take(5).joinToString(", ").ifBlank { "не найдены" }}",
+                                        color = Muted,
+                                        fontSize = 11.sp,
+                                        lineHeight = 16.sp
+                                    )
+                                    Text(
+                                        "Application class: ${report.applicationClass ?: "не объявлен"}",
+                                        color = Muted,
+                                        fontSize = 11.sp,
+                                        lineHeight = 16.sp
+                                    )
+                                    Text(
+                                        "Объявленные Activity: ${report.declaredActivities.take(4).joinToString(", ").ifBlank { "не найдены" }}",
+                                        color = Muted,
+                                        fontSize = 11.sp,
+                                        lineHeight = 16.sp
+                                    )
+                                    Text(
+                                        "android.app.lib_name: ${report.nativeLibraryName ?: "не указан"}",
+                                        color = Muted,
+                                        fontSize = 11.sp
+                                    )
+                                    Text(
+                                        report.explanation,
+                                        color = Muted,
+                                        fontSize = 11.sp,
+                                        lineHeight = 16.sp
+                                    )
+                                }
                             }
                         }
                     }

@@ -9,29 +9,16 @@ val nativeAbis = listOf("arm64-v8a", "armeabi-v7a")
 android {
     namespace = "com.yola.client"
     compileSdk = 35
-    ndkVersion = "27.2.12479018"
 
     defaultConfig {
         applicationId = "com.yola.client"
         minSdk = 28
         targetSdk = 35
-        versionCode = 19
-        versionName = "0.8.2"
+        versionCode = 20
+        versionName = "0.8.3"
 
         ndk {
             abiFilters += nativeAbis
-        }
-        externalNativeBuild {
-            cmake {
-                arguments += listOf("-DANDROID_STL=c++_shared")
-            }
-        }
-    }
-
-    externalNativeBuild {
-        cmake {
-            path = file("src/main/cpp/CMakeLists.txt")
-            version = "3.22.1"
         }
     }
 

@@ -2,7 +2,7 @@
 
 ## What is implemented
 
-YOLA 0.8.2 pins and builds the Apache-2.0 SweetLoader native backend for `arm64-v8a`. YOLA-side JNI adapters expose its in-process activity, touch, menu, and deferred frame-hook lifecycle. The loader is not yet invoked by the launcher because the hosted Bedrock Activity is still missing; this build therefore does not claim an in-game menu or HUD.
+YOLA 0.8.3 adds a read-only runtime preflight. It enumerates DEX entries, declared Activities, the Application class and `android.app.lib_name` metadata from the imported APK. It verifies the APK path and SHA-256 again, and it keeps execution disabled. This is an archive inventory, not an Android Activity host or an in-game client.
 
 YOLA 0.7.0 adds a single-APK import flow for a user-provided Minecraft Bedrock package.
 
@@ -48,17 +48,15 @@ This stage accepts a single APK only. Split APK sets, XAPK/APKS containers and O
 
 If Minecraft is not installed, Android provides no local trusted signing identity for comparison in this flow. The APK can be stored and inspected, but its publisher identity remains unverified. The native runtime must refuse to load an unverified imported package.
 
-The importer validates package metadata and the presence of the ARM64 game library. It does not independently establish a Minecraft license or verify a publisher certificate against an externally pinned Microsoft certificate. A local signing-lineage match only proves that the imported package shares the signing identity of the Minecraft package installed on that device. The importer does not install the APK, launch the imported game, create a hosted GameActivity, resolve the Android system-library set, or load any native module into Minecraft. The packaged-library plan is derived from static `DT_NEEDED` metadata and detects cycles/duplicate SONAMEs. It is not yet a proven load order for every Android version, because system-library availability, Android linker namespaces, and version-specific preloads still need device/runtime validation. Extracted `.so` files remain inert files in YOLA's private storage.
+The importer validates package metadata and the presence of the ARM64 game library. It does not independently establish a Minecraft license or verify a publisher certificate against an externally pinned Microsoft certificate. A local signing-lineage match only proves that the imported package shares the signing identity of the Minecraft package installed on that device. The importer/preflight does not install the APK, launch the imported game, instantiate its declared Activity, execute its DEX code, resolve the Android system-library set, or load any native module. `DexClassLoader` can load classes from an APK, but it does not register that archive's manifest components with Android. `GameActivity` is an Activity entry point declared by the host application's manifest; a YOLA-owned Activity and a separately verified game-native startup contract would still be required. The packaged-library plan is derived from static `DT_NEEDED` metadata and detects cycles/duplicate SONAMEs. It is not yet a proven load order for every Android version, because system-library availability, Android linker namespaces, and version-specific preloads still need device/runtime validation. Extracted `.so` files remain inert files in YOLA's private storage.
 
 The existing "Launch Minecraft" action still opens an already-installed Minecraft app externally through Android. The imported APK is not yet connected to a hosted game Activity or native runtime. The launcher diagnostics now show the device Android API level, supported ABIs, system-reported OpenGL ES version, physical RAM and free private storage. RAM/OpenGL/storage warnings are explicitly YOLA preflight heuristics, not a claim of official Minecraft device certification.
 
 ## Next integration steps
 
-1. Add a signature-verification policy for the supported official Bedrock package.
-2. Extract and validate the required game files into an isolated version directory.
-3. Implement the hosted Bedrock Activity/class-loading boundary without redistributing Mojang-owned Java code; verify it against a user-owned APK and keep it in YOLA's process.
-4. Load SweetLoader from that hosted Activity, arm its deferred present-boundary installation, and drive the frame pump/input bridge from the game lifecycle.
-5. Add YOLA-owned, signed, build-specific hook rules only after their provenance and compatibility are verified; keep unsupported game-data modules disabled.
-6. Connect YOLA's module catalogue and HUD settings to the in-game menu.
+1. Inspect the exact imported, signer-verified Bedrock APK and determine whether its native library exposes a documented Android GameActivity/NativeActivity entry contract. Static DEX presence and `DT_NEEDED` inventory are not sufficient evidence.
+2. Implement only a YOLA-owned Activity declared in YOLA's own manifest, and only bind it to a game-native entry contract that can be verified from the imported build and tested on a physical device.
+3. If the imported build requires unavailable private Android component APIs, undocumented entrypoints, process injection, inline hooks, memory patching, or binary patching, mark that build unsupported instead of bypassing the boundary.
+4. Keep imported DEX and `.so` files inert until the host contract and signer identity have both been verified.
 
-Do not mark an imported game as launchable until the host boot, world-entry, clean-exit and relaunch checks pass on a physical device.
+Do not mark an imported game as launchable until boot, world entry, pause/resume, clean exit and relaunch pass on a physical device.

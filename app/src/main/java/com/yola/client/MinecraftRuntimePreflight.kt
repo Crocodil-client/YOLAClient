@@ -1,0 +1,189 @@
+package com.yola.client
+
+import android.content.Context
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.os.Build
+import java.io.File
+import java.security.MessageDigest
+import java.util.zip.ZipFile
+
+/**
+ * Read-only inspection of an imported Bedrock APK.
+ *
+ * This deliberately inventories DEX/manifest metadata only. It never creates a
+ * DexClassLoader, defines an imported class, loads a native library, or starts an
+ * Activity from the archive.
+ */
+internal data class MinecraftPackagePreflight(
+    val packageName: String?,
+    val applicationClass: String?,
+    val declaredActivities: List<String>,
+    val dexEntries: List<String>,
+    val nativeLibraryName: String?,
+    val signerMatchesInstalledGame: Boolean,
+    val status: Status,
+    val explanation: String
+) {
+    enum class Status {
+        INVALID_ARCHIVE,
+        SIGNER_NOT_VERIFIED,
+        MISSING_DEX,
+        MISSING_ACTIVITY,
+        INVENTORY_ONLY
+    }
+}
+
+internal object MinecraftRuntimePreflight {
+    private const val EXPECTED_PACKAGE = "com.mojang.minecraftpe"
+    private const val GAME_ACTIVITY_LIBRARY_METADATA = "android.app.lib_name"
+    private const val MAX_DEX_ENTRIES = 128
+    private const val MAX_ACTIVITY_NAMES = 128
+
+    fun inspect(
+        context: Context,
+        imported: ImportedMinecraftApk
+    ): MinecraftPackagePreflight {
+        val apk = runCatching { File(imported.filePath).canonicalFile }.getOrNull()
+            ?: return invalid("Не удалось определить путь импортированного APK.")
+        val importRoot = runCatching { File(context.filesDir, "game-apks").canonicalFile }.getOrNull()
+            ?: return invalid("Не удалось определить приватную папку импортированных APK.")
+
+        if (!apk.isFile ||
+            !apk.path.startsWith(importRoot.path + File.separator) ||
+            !imported.sha256.matches(Regex("^[a-fA-F0-9]{64}$"))
+        ) {
+            return invalid("APK отсутствует или находится вне приватной папки импорта YOLA.")
+        }
+
+        val actualSha256 = runCatching { sha256(apk) }.getOrNull()
+            ?: return invalid("Не удалось проверить SHA-256 импортированного APK.")
+        if (!actualSha256.equals(imported.sha256, ignoreCase = true)) {
+            return invalid("SHA-256 APK изменился после импорта. Проверка runtime остановлена.")
+        }
+
+        val packageInfo = readPackageInfo(context.packageManager, apk)
+            ?: return invalid("Android PackageManager не смог разобрать манифест APK.")
+        val packageName = packageInfo.packageName
+        if (packageName != EXPECTED_PACKAGE) {
+            return invalid("Идентификатор пакета не совпадает с Minecraft Bedrock.")
+        }
+
+        val dexEntries = try {
+            ZipFile(apk).use { archive ->
+                val found = mutableListOf<String>()
+                val entries = archive.entries()
+                while (entries.hasMoreElements()) {
+                    val name = entries.nextElement().name
+                    if (!isDexEntryName(name)) continue
+                    if (found.size >= MAX_DEX_ENTRIES) {
+                        return invalid("В APK обнаружено больше $MAX_DEX_ENTRIES DEX-файлов.")
+                    }
+                    found += name
+                }
+                found.distinct().sortedWith(compareBy<String> { if (it == "classes.dex") 0 else 1 }.thenBy { it })
+            }
+        } catch (failure: Exception) {
+            return invalid("Не удалось прочитать ZIP-каталог APK: ${failure.message ?: "ошибка архива"}.")
+        }
+
+        val activities = packageInfo.activities
+            .orEmpty()
+            .mapNotNull { activity -> normalizeComponentName(packageName, activity.name) }
+            .distinct()
+            .take(MAX_ACTIVITY_NAMES)
+        val applicationClass = packageInfo.applicationInfo?.className
+            ?.takeIf { it.isNotBlank() }
+            ?.let { normalizeComponentName(packageName, it) }
+        val nativeLibraryName = runCatching {
+            packageInfo.applicationInfo?.metaData?.getString(GAME_ACTIVITY_LIBRARY_METADATA)
+        }.getOrNull()?.takeIf { it.isNotBlank() }
+
+        val signerVerified = imported.signatureVerifiedAgainstInstalledGame
+        val status: MinecraftPackagePreflight.Status
+        val explanation: String
+        when {
+            !signerVerified -> {
+                status = MinecraftPackagePreflight.Status.SIGNER_NOT_VERIFIED
+                explanation = "Подпись APK не подтверждена установленным Minecraft. Выполнение кода и загрузка библиотек заблокированы."
+            }
+            "classes.dex" !in dexEntries -> {
+                status = MinecraftPackagePreflight.Status.MISSING_DEX
+                explanation = "В APK нет базового classes.dex. Игровой runtime нельзя считать полным."
+            }
+            activities.isEmpty() -> {
+                status = MinecraftPackagePreflight.Status.MISSING_ACTIVITY
+                explanation = "PackageManager не обнаружил объявленных Activity в манифесте APK."
+            }
+            else -> {
+                status = MinecraftPackagePreflight.Status.INVENTORY_ONLY
+                explanation = "Архив структурно проинвентаризирован. Это ещё не hosted runtime: DEX не запускался, native-библиотеки не загружались."
+            }
+        }
+
+        return MinecraftPackagePreflight(
+            packageName = packageName,
+            applicationClass = applicationClass,
+            declaredActivities = activities,
+            dexEntries = dexEntries,
+            nativeLibraryName = nativeLibraryName,
+            signerMatchesInstalledGame = signerVerified,
+            status = status,
+            explanation = explanation
+        )
+    }
+
+    internal fun isDexEntryName(name: String): Boolean =
+        name.matches(Regex("^classes(?:[2-9]|[1-9][0-9]+)?\\.dex$"))
+
+    internal fun normalizeComponentName(packageName: String, componentName: String): String? {
+        val name = componentName.trim()
+        if (name.isEmpty()) return null
+        return when {
+            name.startsWith(".") -> packageName + name
+            '.' !in name -> "$packageName.$name"
+            else -> name
+        }
+    }
+
+    private fun invalid(message: String) = MinecraftPackagePreflight(
+        packageName = null,
+        applicationClass = null,
+        declaredActivities = emptyList(),
+        dexEntries = emptyList(),
+        nativeLibraryName = null,
+        signerMatchesInstalledGame = false,
+        status = MinecraftPackagePreflight.Status.INVALID_ARCHIVE,
+        explanation = message
+    )
+
+    @Suppress("DEPRECATION")
+    private fun readPackageInfo(packageManager: PackageManager, apk: File): PackageInfo? {
+        val flags = (
+            PackageManager.GET_ACTIVITIES or
+                PackageManager.GET_META_DATA or
+                PackageManager.GET_SIGNING_CERTIFICATES
+            ).toLong()
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            packageManager.getPackageArchiveInfo(
+                apk.absolutePath,
+                PackageManager.PackageInfoFlags.of(flags)
+            )
+        } else {
+            packageManager.getPackageArchiveInfo(apk.absolutePath, flags.toInt())
+        }
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(1024 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { byte -> "%02x".format(byte) }
+    }
+}
