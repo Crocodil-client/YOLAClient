@@ -31,6 +31,7 @@ internal data class MinecraftPackagePreflight(
     val jniOnLoadExported: Boolean,
     val nativeActivityEntryExported: Boolean,
     val nativeSymbolAnalysisDiagnostic: String?,
+    val nativeImportedFunctionSymbols: List<String>,
     val signerMatchesInstalledGame: Boolean,
     val status: Status,
     val explanation: String
@@ -191,6 +192,7 @@ internal object MinecraftRuntimePreflight {
             jniOnLoadExported = jniOnLoadExported,
             nativeActivityEntryExported = nativeActivityEntryExported,
             nativeSymbolAnalysisDiagnostic = imported.gameLibraryDynamicSymbolParseDiagnostic,
+            nativeImportedFunctionSymbols = imported.gameLibraryImportedFunctionSymbols,
             signerMatchesInstalledGame = signerVerified,
             status = status,
             explanation = explanation
@@ -238,6 +240,7 @@ internal object MinecraftRuntimePreflight {
         jniOnLoadExported = false,
         nativeActivityEntryExported = false,
         nativeSymbolAnalysisDiagnostic = null,
+        nativeImportedFunctionSymbols = emptyList(),
         signerMatchesInstalledGame = false,
         status = MinecraftPackagePreflight.Status.INVALID_ARCHIVE,
         explanation = message

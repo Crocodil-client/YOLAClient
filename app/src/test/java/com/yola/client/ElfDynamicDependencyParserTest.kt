@@ -55,6 +55,10 @@ class ElfDynamicDependencyParserTest {
                 listOf("JNI_OnLoad", "ANativeActivity_onCreate"),
                 result.exportedFunctionSymbols
             )
+            assertEquals(
+                listOf("undefined_function"),
+                result.importedFunctionSymbols
+            )
         }
     }
 
@@ -83,6 +87,29 @@ class ElfDynamicDependencyParserTest {
                 ),
                 result.exportedFunctionSymbols
             )
+        }
+    }
+
+    @Test
+    fun separatesImportedAndExportedFunctionsFromDynamicSymbols() {
+        withTempDirectory { root ->
+            val elf = File(root, "imported-and-exported.so")
+            elf.writeBytes(
+                createElf(
+                    needed = listOf("libandroid.so"),
+                    exportedSymbols = listOf(
+                        TestSymbol("exported_entry"),
+                        TestSymbol("imported_android_api", sectionIndex = 0),
+                        TestSymbol("hidden_import", sectionIndex = 0, visibility = 2),
+                        TestSymbol("local_import", sectionIndex = 0, info = 0x02)
+                    )
+                )
+            )
+
+            val result = ElfDynamicDependencyParser.parse(elf)
+
+            assertEquals(listOf("exported_entry"), result.exportedFunctionSymbols)
+            assertEquals(listOf("imported_android_api"), result.importedFunctionSymbols)
         }
     }
 

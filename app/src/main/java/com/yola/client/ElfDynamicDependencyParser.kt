@@ -11,6 +11,7 @@ internal data class ElfDynamicDependencies(
     val neededLibraries: List<String>,
     val dynamicSymbolCount: Int?,
     val exportedFunctionSymbols: List<String>,
+    val importedFunctionSymbols: List<String>,
     val dynamicSymbolParseDiagnostic: String?
 )
 
@@ -183,7 +184,7 @@ internal object ElfDynamicDependencyParser {
                 // Symbol-table metadata is supplemental. A malformed/unknown hash table must
                 // not block an otherwise valid APK import based on DT_NEEDED/DT_SONAME.
                 symbolParseDiagnostic = failure.message ?: "Не удалось прочитать ELF .dynsym."
-                null to emptyList()
+                Triple(null, emptyList(), emptyList())
             }
 
             return ElfDynamicDependencies(
@@ -191,6 +192,7 @@ internal object ElfDynamicDependencyParser {
                 neededLibraries = needed,
                 dynamicSymbolCount = symbols.first,
                 exportedFunctionSymbols = symbols.second,
+                importedFunctionSymbols = symbols.third,
                 dynamicSymbolParseDiagnostic = symbolParseDiagnostic
             )
         }
@@ -211,9 +213,9 @@ internal object ElfDynamicDependencyParser {
         stringTableSize: Long,
         loadSegments: List<LoadSegment>,
         fileLength: Long
-    ): Pair<Int?, List<String>> {
+    ): Triple<Int?, List<String>, List<String>> {
         if (symbolTableAddress == null) {
-            return null to emptyList()
+            return Triple(null, emptyList(), emptyList())
         }
         if (symbolEntrySize != ELF64_SYMBOL_SIZE.toLong()) {
             throw IllegalArgumentException("ELF DT_SYMENT должен быть равен 24 для ELF64.")
@@ -234,7 +236,7 @@ internal object ElfDynamicDependencyParser {
             }
             sysvCount != null -> sysvCount
             gnuCount != null -> gnuCount
-            else -> return null to emptyList()
+            else -> return Triple(null, emptyList(), emptyList())
         }
 
         if (symbolCount !in 1..MAX_DYNAMIC_SYMBOLS) {
@@ -255,6 +257,7 @@ internal object ElfDynamicDependencyParser {
             fileLength
         )
         val exported = linkedSetOf<String>()
+        val imported = linkedSetOf<String>()
         repeat(symbolCount) { index ->
             val symbolOffset = index * ELF64_SYMBOL_SIZE
             val nameOffset = u32(symbolBytes, symbolOffset)
@@ -270,20 +273,22 @@ internal object ElfDynamicDependencyParser {
             val functionSymbol = type == 2 || type == 10
             val defined = sectionIndex != 0
             val visible = visibility == 0 || visibility == 3
+            if (!externallyVisible || !functionSymbol) return@repeat
 
-            if (!externallyVisible || !functionSymbol || !defined || !visible) {
-                return@repeat
-            }
-
-            readSymbolName(
+            val name = readSymbolName(
                 input,
                 stringFileOffset,
                 stringTableSize,
                 nameOffset,
                 fileLength
-            )?.let { exported += it }
+            ) ?: return@repeat
+
+            when {
+                defined && visible -> exported += name
+                !defined && visibility == 0 -> imported += name
+            }
         }
-        return symbolCount to exported.toList()
+        return Triple(symbolCount, exported.toList(), imported.toList())
     }
 
     private fun readSysvHashSymbolCount(

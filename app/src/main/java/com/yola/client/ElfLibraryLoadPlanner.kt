@@ -6,6 +6,7 @@ internal data class ElfLibraryDescription(
     val neededLibraries: List<String>,
     val dynamicSymbolCount: Int? = null,
     val exportedFunctionSymbols: List<String> = emptyList(),
+    val importedFunctionSymbols: List<String> = emptyList(),
     val dynamicSymbolParseDiagnostic: String? = null
 )
 

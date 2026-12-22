@@ -688,6 +688,19 @@ private fun YolaLauncherApp(
                                         lineHeight = 16.sp
                                     )
                                     Text(
+                                        "Внешние функции ELF (SHN_UNDEF): ${report.nativeImportedFunctionSymbols.size}",
+                                        color = Muted,
+                                        fontSize = 11.sp
+                                    )
+                                    report.nativeImportedFunctionSymbols.take(8).forEach { symbol ->
+                                        Text(
+                                            "Импорт: $symbol",
+                                            color = Muted,
+                                            fontSize = 11.sp,
+                                            lineHeight = 16.sp
+                                        )
+                                    }
+                                    Text(
                                         "Без совпадения имени в корневой .so: ${report.nativeMethodsWithoutRootExport} (возможны RegisterNatives или другая библиотека)",
                                         color = Muted,
                                         fontSize = 11.sp,

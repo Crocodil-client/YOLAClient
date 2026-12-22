@@ -31,6 +31,7 @@ data class ImportedMinecraftApk(
     val gameLibraryNeededLibraries: List<String>,
     val gameLibraryDynamicSymbolCount: Int?,
     val gameLibraryExportedFunctionSymbols: List<String>,
+    val gameLibraryImportedFunctionSymbols: List<String>,
     val gameLibraryDynamicSymbolParseDiagnostic: String?,
     val nativeLoadOrder: List<String>,
     val nonPackagedDependencies: List<String>,
@@ -83,6 +84,7 @@ object MinecraftApkImporter {
                 neededLibraries = dynamic.neededLibraries,
                 dynamicSymbolCount = dynamic.dynamicSymbolCount,
                 exportedFunctionSymbols = dynamic.exportedFunctionSymbols,
+                importedFunctionSymbols = dynamic.importedFunctionSymbols,
                 dynamicSymbolParseDiagnostic = dynamic.dynamicSymbolParseDiagnostic
             )
         }
@@ -114,6 +116,7 @@ object MinecraftApkImporter {
             gameLibraryNeededLibraries = gameLibraryDescription.neededLibraries,
             gameLibraryDynamicSymbolCount = gameLibraryDescription.dynamicSymbolCount,
             gameLibraryExportedFunctionSymbols = gameLibraryDescription.exportedFunctionSymbols,
+            gameLibraryImportedFunctionSymbols = gameLibraryDescription.importedFunctionSymbols,
             gameLibraryDynamicSymbolParseDiagnostic = gameLibraryDescription.dynamicSymbolParseDiagnostic,
             nativeLoadOrder = loadPlan.orderedPackagedLibraries,
             nonPackagedDependencies = loadPlan.nonPackagedDependencies,
@@ -264,6 +267,7 @@ object MinecraftApkImporter {
                 gameLibraryNeededLibraries = gameLibraryDescription.neededLibraries,
                 gameLibraryDynamicSymbolCount = gameLibraryDescription.dynamicSymbolCount,
                 gameLibraryExportedFunctionSymbols = gameLibraryDescription.exportedFunctionSymbols,
+                gameLibraryImportedFunctionSymbols = gameLibraryDescription.importedFunctionSymbols,
                 gameLibraryDynamicSymbolParseDiagnostic = gameLibraryDescription.dynamicSymbolParseDiagnostic,
                 nativeLoadOrder = loadPlan.orderedPackagedLibraries,
                 nonPackagedDependencies = loadPlan.nonPackagedDependencies,
