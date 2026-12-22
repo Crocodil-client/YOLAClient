@@ -8,29 +8,42 @@ import org.junit.Test
 class MinecraftRuntimePreflightTest {
 
     @Test
-    fun prefersActivityNativeLibraryMetadataOverApplicationFallback() {
+    fun usesSelectedActivityLibraryRatherThanFirstManifestActivity() {
         assertEquals(
-            "minecraftpe",
+            "selected",
             MinecraftRuntimePreflight.selectNativeLibraryName(
                 listOf(
-                    "application=default",
-                    "com.mojang.minecraftpe.MainActivity=minecraftpe"
-                )
+                    "application=fallback",
+                    "com.mojang.minecraftpe.OtherActivity=other",
+                    "com.mojang.minecraftpe.MainActivity=selected"
+                ),
+                "com.mojang.minecraftpe.MainActivity"
             )
         )
+    }
+
+    @Test
+    fun fallsBackToApplicationLibraryWhenSelectedActivityHasNoLibraryMetadata() {
         assertEquals(
             "fallback",
             MinecraftRuntimePreflight.selectNativeLibraryName(
-                listOf("application=fallback")
+                listOf(
+                    "application=fallback",
+                    "com.mojang.minecraftpe.MainActivity= "
+                ),
+                "com.mojang.minecraftpe.MainActivity"
             )
         )
+    }
+
+    @Test
+    fun doesNotGuessAnActivityLibraryWhenNoActivityWasSelected() {
         assertEquals(
             null,
-            MinecraftRuntimePreflight.selectNativeLibraryName(emptyList())
-        )
-        assertEquals(
-            null,
-            MinecraftRuntimePreflight.selectNativeLibraryName(listOf("application="))
+            MinecraftRuntimePreflight.selectNativeLibraryName(
+                listOf("com.mojang.minecraftpe.MainActivity=minecraftpe"),
+                null
+            )
         )
     }
 

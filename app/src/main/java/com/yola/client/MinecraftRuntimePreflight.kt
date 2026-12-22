@@ -22,6 +22,8 @@ internal data class MinecraftPackagePreflight(
     val nativeLibraryName: String?,
     val nativeLibraryMetadata: List<String>,
     val nativeFunctionMetadata: List<String>,
+    val nativeActivityName: String?,
+    val nativeActivitySelectionDiagnostic: String?,
     val nativeEntrypointFunctionName: String?,
     val nativeEntrypointFunctionSource: String?,
     val nativeEntrypointFunctionExported: Boolean?,
@@ -142,13 +144,15 @@ internal object MinecraftRuntimePreflight {
         }
         val jniOnLoadExported = "JNI_OnLoad" in rootLibraryExports
         val nativeActivityEntryExported = "ANativeActivity_onCreate" in rootLibraryExports
+        val applicationNativeLibraryName = runCatching {
+            packageInfo.applicationInfo?.metaData
+                ?.getString(GAME_ACTIVITY_LIBRARY_METADATA)
+                ?.takeIf { it.isNotBlank() }
+        }.getOrNull()
         val nativeLibraryMetadata = buildList {
-            val applicationLibrary = runCatching {
-                packageInfo.applicationInfo?.metaData
-                    ?.getString(GAME_ACTIVITY_LIBRARY_METADATA)
-                    ?.takeIf { it.isNotBlank() }
-            }.getOrNull()
-            if (applicationLibrary != null) add("application=$applicationLibrary")
+            if (applicationNativeLibraryName != null) {
+                add("application=$applicationNativeLibraryName")
+            }
 
             packageInfo.activities.orEmpty().forEach { activity ->
                 val libraryName = runCatching {
@@ -162,9 +166,6 @@ internal object MinecraftRuntimePreflight {
             }
         }.distinct()
 
-        // Android's native Activity metadata belongs to the Activity component.
-        // Keep an Application-level lib_name only as the existing fallback.
-        val nativeLibraryName = selectNativeLibraryName(nativeLibraryMetadata)
         val nativeFunctionMetadata = packageInfo.activities.orEmpty().mapNotNull { activity ->
             val functionName = runCatching {
                 activity.metaData
@@ -175,30 +176,36 @@ internal object MinecraftRuntimePreflight {
                 ?: activity.name
             "$component=$functionName"
         }.distinct()
-        val nativeLibraryActivity = nativeLibraryMetadata
-            .firstOrNull { !it.startsWith("application=") }
-            ?.substringBefore('=')
-        val nativeFunctionActivity = nativeFunctionMetadata
-            .firstOrNull()
-            ?.substringBefore('=')
-        val nativeHostActivity = listOfNotNull(nativeLibraryActivity, nativeFunctionActivity)
-            .firstOrNull { it in activityReports }
-            ?: activities.firstOrNull {
-                val kind = activityReports[it]?.kind
-                kind == ActivitySuperclassReport.Kind.GAME_ACTIVITY ||
-                    kind == ActivitySuperclassReport.Kind.NATIVE_ACTIVITY
-            }
-            ?: activities.firstOrNull()
-        val declaredEntrypointName = nativeHostActivity?.let { activityName ->
-            nativeFunctionMetadata
-                .firstOrNull { it.substringBefore('=') == activityName }
-                ?.substringAfter('=', missingDelimiterValue = "")
-                ?.takeIf { it.isNotBlank() }
-        }
-        val nativeEntrypointResolution = AndroidNativeEntrypointResolver.resolve(
-            declaredFunctionName = declaredEntrypointName,
-            activitySuperclassKind = nativeHostActivity?.let { activityReports[it]?.kind }
+
+        val nativeActivityCandidates = packageInfo.activities.orEmpty().mapNotNull { activity ->
+            val component = normalizeComponentName(packageName, activity.name)
+                ?: return@mapNotNull null
+            NativeActivityCandidate(
+                activityName = component,
+                superclassKind = activityReports[component]?.kind,
+                declaredFunctionName = runCatching {
+                    activity.metaData
+                        ?.getString(NATIVE_ACTIVITY_FUNCTION_METADATA)
+                        ?.takeIf { it.isNotBlank() }
+                }.getOrNull(),
+                declaredLibraryName = runCatching {
+                    activity.metaData
+                        ?.getString(GAME_ACTIVITY_LIBRARY_METADATA)
+                        ?.takeIf { it.isNotBlank() }
+                }.getOrNull()
+            )
+        }.distinctBy { it.activityName }
+        val nativeActivitySelection = AndroidNativeActivitySelector.select(nativeActivityCandidates)
+        val selectedNativeActivity = nativeActivitySelection.activity
+        val nativeLibraryName = selectNativeLibraryName(
+            nativeLibraryMetadata,
+            selectedNativeActivity?.activityName
         )
+        val nativeEntrypointResolution = AndroidNativeEntrypointResolver.resolve(
+            declaredFunctionName = selectedNativeActivity?.declaredFunctionName,
+            activitySuperclassKind = selectedNativeActivity?.superclassKind
+        )
+
         val packagedSymbolInspection = inspectPackagedSymbols(
             context,
             imported,
@@ -236,6 +243,8 @@ internal object MinecraftRuntimePreflight {
             nativeLibraryName = nativeLibraryName,
             nativeLibraryMetadata = nativeLibraryMetadata,
             nativeFunctionMetadata = nativeFunctionMetadata,
+            nativeActivityName = selectedNativeActivity?.activityName,
+            nativeActivitySelectionDiagnostic = nativeActivitySelection.diagnostic,
             nativeEntrypointFunctionName = nativeEntrypointResolution.functionName,
             nativeEntrypointFunctionSource = nativeEntrypointResolution.source,
             nativeEntrypointFunctionExported = packagedSymbolInspection.nativeEntrypointExported,
@@ -387,11 +396,17 @@ internal object MinecraftRuntimePreflight {
     private const val MAX_PACKAGED_SYMBOL_LIBRARIES = 256
     private val SAFE_NATIVE_LIBRARY_NAME = Regex("^[A-Za-z0-9_+.-]+\\.so$")
 
-    internal fun selectNativeLibraryName(metadata: List<String>): String? {
-        val activityValue = metadata
-            .firstOrNull { !it.startsWith("application=") }
-            ?.substringAfter('=', missingDelimiterValue = "")
-            ?.takeIf { it.isNotBlank() }
+    internal fun selectNativeLibraryName(
+        metadata: List<String>,
+        selectedActivityName: String?
+    ): String? {
+        val activityValue = selectedActivityName?.let { selectedName ->
+            metadata.firstOrNull { entry ->
+                !entry.startsWith("application=") &&
+                    entry.substringBefore('=') == selectedName
+            }?.substringAfter('=', missingDelimiterValue = "")
+                ?.takeIf { it.isNotBlank() }
+        }
         if (activityValue != null) return activityValue
 
         return metadata.firstOrNull { it.startsWith("application=") }
@@ -420,6 +435,8 @@ internal object MinecraftRuntimePreflight {
         nativeLibraryName = null,
         nativeLibraryMetadata = emptyList(),
         nativeFunctionMetadata = emptyList(),
+        nativeActivityName = null,
+        nativeActivitySelectionDiagnostic = null,
         nativeEntrypointFunctionName = null,
         nativeEntrypointFunctionSource = null,
         nativeEntrypointFunctionExported = null,

@@ -2,7 +2,7 @@
 
 ## What is implemented
 
-YOLA 0.9.2 adds a read-only runtime preflight. It enumerates DEX entries, declared Activities, the Application class and `android.app.lib_name` metadata, then statically reads DEX 035–040 class definitions to trace each declared Activity's superclass chain. It can identify standard `GameActivity`, `NativeActivity` and ordinary `Activity` ancestry. The scanner has bounded archive/DEX limits and reports unsupported DEX versions. It verifies the APK path and SHA-256 again, and it keeps execution disabled. This is an archive inventory, not an Android Activity host or an in-game client.
+YOLA 0.9.3 adds a read-only runtime preflight. It enumerates DEX entries, declared Activities, the Application class and `android.app.lib_name` metadata, then statically reads DEX 035–040 class definitions to trace each declared Activity's superclass chain. It can identify standard `GameActivity`, `NativeActivity` and ordinary `Activity` ancestry. The scanner has bounded archive/DEX limits and reports unsupported DEX versions. It verifies the APK path and SHA-256 again, and it keeps execution disabled. This is an archive inventory, not an Android Activity host or an in-game client.
 
 YOLA 0.7.0 adds a single-APK import flow for a user-provided Minecraft Bedrock package.
 
@@ -41,7 +41,8 @@ The importer:
 - separately inventories globally/weakly bound function/IFUNC names marked `SHN_UNDEF` in the root library's `.dynsym`, so externally resolved function requirements can be reviewed without loading the library;
 - compares root-library imports with exports from other libraries in its packaged `DT_NEEDED` dependency closure and reports candidate provider files plus names not matched inside the APK; this is a static name match, not a linker-resolution guarantee;
 - resolves the Activity-level `android.app.lib_name` value to `lib<name>.so` (default `libmain.so`) and reports whether the corresponding library exists among the checked extracted ARM64 files;
-- reads Activity-level `android.app.func_name`, applies the GameActivity/NativeActivity documented default entrypoint when absent, and checks for that function name in the selected `.so` export inventory;
+- selects a native Activity using DEX superclass evidence and Activity-specific metadata, and reports ambiguity rather than relying on PackageManager list order;
+- applies the Activity's `android.app.func_name` or documented GameActivity/NativeActivity default and checks it against exports in that Activity's selected `.so`;
 - parses DEX method/prototype tables and encoded class data to list methods flagged `ACC_NATIVE`, computes JNI short/long names (including overload signatures), and compares them against the root game's exported function names;
 - reports exact native-method name matches and `JNI_OnLoad` / `ANativeActivity_onCreate` exports; no symbols are called, and no-match results do not rule out dynamic JNI registration or a method implemented in another shared library;
 - lists dependencies not bundled in the APK separately; the current Android device's system-library availability is not guessed;
@@ -51,7 +52,7 @@ No broad storage permission is requested. The copy operation runs on a backgroun
 
 ## Activity native entrypoint check
 
-The optional Activity metadata key `android.app.func_name` overrides the platform entry function. If it is absent, GameActivity uses `GameActivity_onCreate` and NativeActivity uses `ANativeActivity_onCreate`. YOLA compares that expected function name with the dynamic exports of the `.so` selected by `android.app.lib_name`. This is a name-level static check only, not proof of runtime ABI compatibility.
+The optional Activity metadata key `android.app.func_name` overrides the platform entry function. If absent, GameActivity uses `GameActivity_onCreate` and NativeActivity uses `ANativeActivity_onCreate`. YOLA first identifies a unique native Activity from DEX superclass evidence and component metadata. When there are multiple unresolved candidates, it marks the selection ambiguous rather than taking whichever Activity PackageManager returned first. The selected Activity's `android.app.lib_name` determines the library checked for the entrypoint name. This is a name-level static check only, not proof of runtime ABI compatibility.
 
 ## Activity native-library name check
 

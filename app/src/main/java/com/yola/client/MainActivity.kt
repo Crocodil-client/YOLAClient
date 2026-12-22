@@ -802,6 +802,20 @@ private fun YolaLauncherApp(
                                         )
                                     }
                                     Text(
+                                        "Native Activity: ${report.nativeActivityName ?: "не выбрана"}",
+                                        color = Muted,
+                                        fontSize = 11.sp,
+                                        lineHeight = 16.sp
+                                    )
+                                    report.nativeActivitySelectionDiagnostic?.let { diagnostic ->
+                                        Text(
+                                            "Выбор native Activity: $diagnostic",
+                                            color = Color(0xFFFFC2CE),
+                                            fontSize = 11.sp,
+                                            lineHeight = 16.sp
+                                        )
+                                    }
+                                    Text(
                                         "Native entrypoint: ${report.nativeEntrypointFunctionName ?: "не определён"}",
                                         color = Muted,
                                         fontSize = 11.sp,
