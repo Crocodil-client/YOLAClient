@@ -4,7 +4,7 @@ YOLA is a standalone Android launcher project for Minecraft Bedrock. Its longer-
 
 ## Current version
 
-- App version: **0.8.0** (versionCode 17)
+- App version: **0.8.1** (versionCode 18)
 - Android application ID: `com.yola.client`
 - Minimum Android version: Android 9 (API 28)
 - Compile / target SDK: 35
@@ -29,9 +29,13 @@ The launcher version shown in the UI is read from the generated Android `BuildCo
 - Parses `DT_NEEDED` and `DT_SONAME` metadata and produces a dependency-first inventory for packaged libraries. Dependencies absent from the APK remain explicitly unresolved; YOLA does not guess that Android provides them.
 - Loads the Rust core in the YOLA process to validate and persist module profiles.
 - Provides an in-app ClickGUI-style module manager with category filters, search, persistent toggles and Rust-side profile validation; these controls currently configure the YOLA lab, not Minecraft.
-- Provides a draggable HUD layout editor with per-widget position persistence and a saved crosshair-size setting; the canvas is a YOLA preview and is not rendered over Minecraft.
+- Provides up to eight named module profiles. Profiles can be created from the active configuration, switched, deleted (the final profile is protected), exported as JSON to the clipboard, and imported after Rust-side schema and module validation.
+- Synchronizes the HUD editor's crosshair-size setting with the in-app preview so the two YOLA screens show the same value.
+- Provides a draggable HUD layout editor with per-widget position persistence; the canvas is a YOLA preview and is not rendered over Minecraft.
 - Shows an in-app HUD / module preview scene that is separate from Minecraft.
 - Displays advisory device diagnostics: Android API level, supported ABIs, system-reported OpenGL ES version, physical RAM and free private storage.
+
+Profile import/export currently covers the module configuration JSON. HUD widget positions remain device-local layout preferences and are not yet bundled into exported profiles.
 
 Details of the APK import pipeline and its limitations are in [docs/GAME_APK_IMPORT.md](docs/GAME_APK_IMPORT.md).
 
