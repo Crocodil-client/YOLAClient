@@ -782,6 +782,26 @@ private fun YolaLauncherApp(
                                         lineHeight = 16.sp
                                     )
                                     Text(
+                                        "Ожидаемая библиотека Activity: ${report.nativeActivityLibraryExpectedFileName ?: "не определена"}",
+                                        color = Muted,
+                                        fontSize = 11.sp,
+                                        lineHeight = 16.sp
+                                    )
+                                    Text(
+                                        "Есть в APK: ${when (report.nativeActivityLibraryPackaged) { true -> "да"; false -> "нет"; null -> "не проверено" }}",
+                                        color = if (report.nativeActivityLibraryPackaged == false) Color(0xFFFFC2CE) else Muted,
+                                        fontSize = 11.sp,
+                                        lineHeight = 16.sp
+                                    )
+                                    report.nativeActivityLibraryMetadataDiagnostic?.let { diagnostic ->
+                                        Text(
+                                            "Проверка android.app.lib_name: $diagnostic",
+                                            color = Color(0xFFFFC2CE),
+                                            fontSize = 11.sp,
+                                            lineHeight = 16.sp
+                                        )
+                                    }
+                                    Text(
                                         report.explanation,
                                         color = Muted,
                                         fontSize = 11.sp,

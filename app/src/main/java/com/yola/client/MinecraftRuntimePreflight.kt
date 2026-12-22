@@ -21,6 +21,9 @@ internal data class MinecraftPackagePreflight(
     val dexEntries: List<String>,
     val nativeLibraryName: String?,
     val nativeLibraryMetadata: List<String>,
+    val nativeActivityLibraryExpectedFileName: String?,
+    val nativeActivityLibraryPackaged: Boolean?,
+    val nativeActivityLibraryMetadataDiagnostic: String?,
     val parsedDexFiles: Int,
     val activitySuperclasses: List<String>,
     val dexAnalysisDiagnostics: List<String>,
@@ -132,7 +135,6 @@ internal object MinecraftRuntimePreflight {
         }
         val jniOnLoadExported = "JNI_OnLoad" in rootLibraryExports
         val nativeActivityEntryExported = "ANativeActivity_onCreate" in rootLibraryExports
-        val packagedSymbolInspection = inspectPackagedSymbols(context, imported)
         val nativeLibraryMetadata = buildList {
             val applicationLibrary = runCatching {
                 packageInfo.applicationInfo?.metaData
@@ -156,6 +158,11 @@ internal object MinecraftRuntimePreflight {
         // GameActivity examples place android.app.lib_name on the Activity component.
         // A few packages may declare it at application scope; prefer the Activity value.
         val nativeLibraryName = selectNativeLibraryName(nativeLibraryMetadata)
+        val packagedSymbolInspection = inspectPackagedSymbols(
+            context,
+            imported,
+            nativeLibraryName
+        )
 
         val signerVerified = imported.signatureVerifiedAgainstInstalledGame
         val status: MinecraftPackagePreflight.Status
@@ -186,6 +193,9 @@ internal object MinecraftRuntimePreflight {
             dexEntries = dexEntries,
             nativeLibraryName = nativeLibraryName,
             nativeLibraryMetadata = nativeLibraryMetadata,
+            nativeActivityLibraryExpectedFileName = packagedSymbolInspection.nativeLibraryResolution?.expectedFileName,
+            nativeActivityLibraryPackaged = packagedSymbolInspection.nativeLibraryResolution?.isPackaged,
+            nativeActivityLibraryMetadataDiagnostic = packagedSymbolInspection.nativeLibraryResolution?.diagnostic,
             parsedDexFiles = dexHierarchy.parsedDexFiles,
             activitySuperclasses = activitySuperclasses,
             dexAnalysisDiagnostics = dexHierarchy.diagnostics,
@@ -212,12 +222,14 @@ internal object MinecraftRuntimePreflight {
 
     private data class PackagedSymbolInspection(
         val report: ElfPackagedSymbolReport?,
-        val diagnostics: List<String>
+        val diagnostics: List<String>,
+        val nativeLibraryResolution: AndroidNativeLibraryMetadataResolution?
     )
 
     private fun inspectPackagedSymbols(
         context: Context,
-        imported: ImportedMinecraftApk
+        imported: ImportedMinecraftApk,
+        declaredLibraryName: String?
     ): PackagedSymbolInspection {
         val diagnostics = mutableListOf<String>()
         return try {
@@ -244,6 +256,10 @@ internal object MinecraftRuntimePreflight {
                 "Последней библиотекой load order должна быть libminecraftpe.so."
             }
 
+            val nativeLibraryResolution = AndroidNativeLibraryMetadataResolver.resolve(
+                declaredLibraryName = declaredLibraryName,
+                packagedLibraryFileNames = snapshot.libraries.mapTo(mutableSetOf()) { it.fileName }
+            )
             val extractedByName = snapshot.libraries.associateBy { it.fileName }
             val descriptions = loadOrder.map { fileName ->
                 require(fileName.matches(SAFE_NATIVE_LIBRARY_NAME)) {
@@ -292,14 +308,16 @@ internal object MinecraftRuntimePreflight {
                     dependencyFirstLoadOrder = loadOrder,
                     libraries = descriptions
                 ),
-                diagnostics = diagnostics
+                diagnostics = diagnostics,
+                nativeLibraryResolution = nativeLibraryResolution
             )
         } catch (failure: Exception) {
             PackagedSymbolInspection(
                 report = null,
                 diagnostics = listOf(
                     failure.message ?: "Не удалось сравнить ELF-символы packaged libraries."
-                )
+                ),
+                nativeLibraryResolution = null
             )
         }
     }
@@ -339,6 +357,9 @@ internal object MinecraftRuntimePreflight {
         dexEntries = emptyList(),
         nativeLibraryName = null,
         nativeLibraryMetadata = emptyList(),
+        nativeActivityLibraryExpectedFileName = null,
+        nativeActivityLibraryPackaged = null,
+        nativeActivityLibraryMetadataDiagnostic = null,
         parsedDexFiles = 0,
         activitySuperclasses = emptyList(),
         dexAnalysisDiagnostics = emptyList(),
