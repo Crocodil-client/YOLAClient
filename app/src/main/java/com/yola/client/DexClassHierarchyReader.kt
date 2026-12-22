@@ -199,6 +199,7 @@ internal object DexClassHierarchyReader {
     private const val MAX_MEMBER_IDS = 65_535L
     private const val MAX_NATIVE_METHODS = 65_535
     private const val ACC_NATIVE = 0x100L
+    private const val ACC_ABSTRACT = 0x400L
     private const val MAX_DEX_FILES = 128
     private const val MAX_SINGLE_DEX_BYTES = 64L * 1024L * 1024L
     private const val MAX_TOTAL_DEX_BYTES = 128L * 1024L * 1024L
@@ -346,8 +347,11 @@ internal object DexClassHierarchyReader {
             val parameters = if (parametersOffset == 0L) {
                 emptyList()
             } else {
-                require(parametersOffset >= HEADER_SIZE.toLong() && parametersOffset <= bytes.size.toLong() - 4L) {
-                    "proto_id parameters_off is out of bounds"
+                require(parametersOffset >= HEADER_SIZE.toLong() &&
+                    parametersOffset <= bytes.size.toLong() - 4L &&
+                    parametersOffset % 4L == 0L
+                ) {
+                    "proto_id parameters_off is out of bounds or misaligned"
                 }
                 val parameterCount = readU32(buffer, parametersOffset.toInt())
                 require(parameterCount <= MAX_MEMBER_IDS) { "proto parameter count exceeds analysis limit" }
@@ -485,11 +489,14 @@ internal object DexClassHierarchyReader {
 
         fun skipEncodedFields(count: Long) {
             var previousIndex = 0L
-            repeat(count.toInt()) {
+            repeat(count.toInt()) { itemIndex ->
                 val diff = readVarint()
                 val flags = readVarint()
                 require(diff <= 0xffff_ffffL && flags <= 0xffff_ffffL) {
                     "encoded_field ULEB128 exceeds uint32"
+                }
+                require(itemIndex == 0 || diff > 0L) {
+                    "encoded_field indices are not strictly increasing"
                 }
                 previousIndex += diff
                 require(previousIndex < fieldCount) {
@@ -505,7 +512,7 @@ internal object DexClassHierarchyReader {
         val seenMethodIndices = HashSet<Long>()
         fun readEncodedMethods(count: Long) {
             var previousIndex = 0L
-            repeat(count.toInt()) {
+            repeat(count.toInt()) { itemIndex ->
                 val diff = readVarint()
                 val accessFlags = readVarint()
                 val codeOffset = readVarint()
@@ -514,6 +521,9 @@ internal object DexClassHierarchyReader {
                     codeOffset <= 0xffff_ffffL
                 ) {
                     "encoded_method ULEB128 exceeds uint32"
+                }
+                require(itemIndex == 0 || diff > 0L) {
+                    "encoded_method indices are not strictly increasing"
                 }
                 previousIndex += diff
                 require(previousIndex < methodIds.size.toLong()) {
@@ -527,7 +537,15 @@ internal object DexClassHierarchyReader {
                     "encoded_method refers to a method owned by a different class"
                 }
                 declaredMethodNames += method.name
-                if ((accessFlags and ACC_NATIVE) != 0L) {
+                val isNative = (accessFlags and ACC_NATIVE) != 0L
+                val isAbstract = (accessFlags and ACC_ABSTRACT) != 0L
+                require(!(isNative || isAbstract) || codeOffset == 0L) {
+                    "native/abstract encoded_method must not have a code_item"
+                }
+                require(!(isNative && isAbstract)) {
+                    "encoded_method cannot be both native and abstract"
+                }
+                if (isNative) {
                     result += DexNativeMethod(
                         ownerDescriptor = ownerDescriptor,
                         name = method.name,
