@@ -95,30 +95,50 @@ YOLA will not claim native in-game integration until a documented, version-compa
 YOLA must not be hard-coded for one Galaxy model. The launcher minimum OS target is Android 9 (API 28). Runtime checks are advisory only; they must not claim that a device is compatible solely because its manufacturer is Samsung. Compatibility must be validated against the exact Minecraft release, Android version, GPU/OpenGL ES driver, available RAM, and physical-device launch tests. Maintain a test matrix across representative Galaxy A, M, F, and S series devices where hardware is available; do not claim every model has passed until it has been tested.
 
 
-## Clarified product requirement: integrated YOLA launcher
+## Clarified product requirement: companion launcher with in-game client goal
 
-The product is a standalone YOLA Android launcher that owns the Minecraft launch workflow and integrates YOLA client features into the gameplay session. It is not a companion app that merely starts the system-installed Minecraft package, not a LeviLauncher add-on, not an Android overlay, and not a manually imported `.mcpack`/`.mcaddon`.
+YOLA follows the companion-launcher model: Minecraft Bedrock is installed separately, and the user opens YOLA to configure profiles and start the installed game. Atlas publicly describes the same user-facing flow: Minecraft from Google Play is required, the user launches Minecraft through Atlas, then opens its in-game mod menu. Atlas's public materials do not explain the internal Android integration mechanism, so YOLA must not assume or claim that mechanism.
 
 ### Required product architecture
-- A YOLA-managed Minecraft instance/version flow using an authentic user-owned Minecraft installation.
-- A client integration/runtime owned and packaged by YOLA.
-- In-game rendering and touch-input integration proven on the exact supported Minecraft build.
-- An in-game module menu and HUD backed by real runtime data; unavailable data must be reported, never fabricated.
-- Version/ABI/device capability checks and fail-closed behavior when an integration is not validated.
+- A standalone YOLA Android launcher that detects the installed `com.mojang.minecraftpe` package and starts it through Android's public launch-intent API.
+- No imported APK is required for normal game launch. Optional APK import is limited to read-only diagnostics and must not modify the installed game.
+- YOLA-owned module profiles and settings must persist in the launcher.
+- The long-term goal remains a real in-game menu/HUD and useful modules backed by live game data. Those features are not implemented until a compatible integration surface is found and verified.
+- Keep the agreed constraints: no Android system overlay, no injection into the separately installed Minecraft process, no on-disk APK modification, no LeviLauncher dependency, and no required manual `.mcpack`/ `.levipack` import.
 
 ### Current code gap
-The existing YOLA 0.4.0 branch still uses Android `PackageManager.getLaunchIntentForPackage()` to start the separately installed Minecraft app. It does not own a Minecraft runtime and cannot attach a YOLA renderer or module runtime to that separate process. The current APK is therefore only a launcher shell and must not be described as an integrated client.
+YOLA currently launches the installed Minecraft application through Android's public PackageManager launch intent. It reads installed package version metadata and can report when the user returns to YOLA. It does not receive callbacks from Minecraft, know whether a world was entered, read player/world state, or render inside the game's surface. The module workspace remains a YOLA-side preview and profile editor, not an in-game client.
 
 ### Platform feasibility
-Microsoft's public Bedrock Script API supports behavior-pack-based forms and DDUI, but that does not provide a native in-process renderer/input API for a standalone launcher. Independent third-party launcher projects demonstrate a different architecture: import a user-owned Minecraft APK, create an isolated instance, and load a native client runtime alongside the game. Those projects document native hooks/patches and per-build compatibility requirements; this is not a supported Mojang extension interface and must not be assumed to work for 1.26.40 or every Samsung device without exact-version testing.
+Android's public launch-intent API starts another installed application; it does not grant the launcher access to that application's process, rendering surface, memory, or live game objects. The public Atlas site documents its user-facing launcher flow and advertised in-game features, but not enough implementation detail to reproduce its internal mechanism. A repository associated with Atlas is not sufficient evidence of how its released Android application connects to Minecraft.
+
+Before implementing an in-game feature, identify a documented integration path that meets the constraints above and prove it with the exact installed Minecraft build on a physical Android device. If no such path is available, report the limitation rather than silently adding an overlay, process injection, APK patching, or fabricated game data.
 
 References:
-- https://learn.microsoft.com/en-us/minecraft/creator/documents/scripting/intro-to-ddui?view=minecraft-bedrock-stable
-- https://github.com/ChimeraAnt-DEV/CaramelClient
-- https://github.com/ChimeraAnt-DEV/CaramelClient/blob/main/docs/guide/compatibility.md
+- Atlas Client public product description and usage: https://atlasclient.net/
+- Atlas Client Google Play listing: https://play.google.com/store/apps/details?id=net.atlasclient.atlaspe
+- Android package visibility: https://developer.android.com/training/package-visibility/declaring
+- Android PackageManager launch intent: https://developer.android.com/reference/android/content/pm/PackageManager#getLaunchIntentForPackage(java.lang.String)
+- Android application sandbox: https://source.android.com/docs/security/app-sandbox
 
-### Gate before implementing the native client core
-Do not add mock HUD/ClickGUI screens or advertise integration before a legal and technically verified launch/runtime path exists for the exact game build. Keep launcher optimization work separate from actual in-game rendering and feature work. A CI APK build is not evidence of native integration.
+### Acceptance criteria
+
+#### Companion launcher milestone
+- [x] A separate YOLA Android application is the entry point.
+- [x] The launcher detects the standard Minecraft Bedrock package.
+- [x] The launcher starts Minecraft through Android's public launch-intent API.
+- [x] The launcher does not require overlay permission or a third-party launcher.
+- [x] The launcher APK build is automated with GitHub Actions.
+- [ ] Verify installation detection and game launch on physical Android devices.
+- [ ] Verify installed Minecraft package version/build and Android ABI on each test device.
+
+#### In-game client milestone
+- [ ] Identify a compatible integration surface that respects the constraints above.
+- [ ] Prove in-game rendering and input handling on a specific Minecraft build.
+- [ ] Add one minimal in-game module backed by live game data and verify it on a device.
+- [ ] Only then expand the in-game module menu and HUD.
+
+A successful Gradle build proves APK compilation, not game launch or in-game integration. Physical-device checks remain mandatory.
 
 ## YOLA workspace prototype
 
