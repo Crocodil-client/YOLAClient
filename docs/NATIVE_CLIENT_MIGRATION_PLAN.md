@@ -1,79 +1,37 @@
 # YOLA Native In-Game Client Migration Plan
 
-## Product decision
+> **Status: superseded / blocked.** This document no longer authorizes implementation of an in-process Minecraft host, native hooks, or game-binary modifications. Use [IN_GAME_CLIENT_ROADMAP.md](IN_GAME_CLIENT_ROADMAP.md) and [IN_GAME_INTEGRATION_FEASIBILITY.md](IN_GAME_INTEGRATION_FEASIBILITY.md) as the current product and technical decisions.
 
-The previous "standalone launcher only / no in-process host" restriction is relaxed. The target is now a real Bedrock Android client with an in-game menu and HUD, rather than an external preview.
+## Why the previous plan was withdrawn
 
-## Concrete implementation base reviewed
+An earlier proposal recommended replacing the normal installed-game launch with a YOLA-owned game host based on projects such as CaramelClient or KafkaLauncher. Those projects are useful research references, but their in-process loader/hook approaches do not satisfy the currently agreed YOLA constraints.
 
-CaramelClient is the strongest concrete base found in the reviewed repositories:
+The current YOLA requirements prohibit:
 
-- Repository: https://github.com/ChimeraAnt-DEV/CaramelClient
-- License file declares Apache License 2.0: https://github.com/ChimeraAnt-DEV/CaramelClient/blob/main/LICENSE
-- Its README describes APK import, a hosted game process, a native SweetLoader module pipeline, and an ImGui menu rendered on the game's GL context.
-- Its compatibility guide states Android 9+ / arm64-v8a and Bedrock 1.21.80 or newer: https://github.com/ChimeraAnt-DEV/CaramelClient/blob/main/docs/guide/compatibility.md
+- injecting into the separately installed Minecraft process;
+- inline hooks, memory patching, or binary patching;
+- modifying the imported or installed Minecraft APK on disk;
+- a system overlay;
+- required behavior/resource packs or a third-party launcher dependency.
 
-This is a candidate base, not proof that Bedrock 1.26.40 works. The upstream compatibility statement does not explicitly list 1.26.40, and no YOLA device test has been performed.
+The previous proposal to load imported native libraries into a YOLA-owned game host is therefore not an active implementation plan. Do not revive it by treating a successful DEX/ELF static inspection as permission or proof to execute the game.
 
-KafkaLauncher is useful as a small proof of concept for hosted-process startup, but its README explicitly limits its tested target to Bedrock 1.21.51.02 ARM64. It is not a suitable compatibility guarantee for YOLA 1.26.40:
-https://github.com/EnderNebula/KafkaLauncher
+## Current supported architecture
 
-## Proposed YOLA architecture
+- YOLA is a standalone Android companion launcher.
+- Minecraft Bedrock is installed separately under `com.mojang.minecraftpe`.
+- YOLA reads the installed package's version metadata and starts it through Android's public launch-intent API.
+- The imported APK flow is optional, private-storage, read-only diagnostics; extracted libraries remain inert.
+- Module profiles are YOLA-side configuration. The ClickGUI/HUD workspace remains a preview and must not be represented as an in-game renderer.
 
-1. Keep YOLA branding, launcher home, profile management, and diagnostics.
-2. Replace the current "launch installed Minecraft through PackageManager" path with an owned game-instance host based on a reviewed, license-compatible native launcher implementation.
-3. Add a game-version import flow for a user-provided, legitimately licensed Bedrock APK. Do not bundle or redistribute Minecraft binaries.
-4. Integrate the native mod/runtime layer into the hosted game process. Keep the module API behind a versioned adapter so game-specific offsets and hooks are not treated as stable APIs.
-5. Render ClickGUI/HUD from the game's own graphics context. Do not label the existing Compose Client Lab as an in-game menu.
-6. Keep Rust for portable profile validation, module metadata, configuration, and non-ABI-sensitive logic. Use the native language/toolchain required by the selected host and rendering/runtime dependencies; do not force Rust into C++ ABI/hook interfaces without a tested bridge.
-7. Make every game-version-specific feature fail closed when its adapter is not validated. Never show fabricated FPS, coordinates, armor, entity, or world data.
+## Research references, not implementation dependencies
 
-## Required engineering stages
+- https://github.com/ChimeraAnt-DEV/CaramelClient
+- https://github.com/EnderNebula/KafkaLauncher
+- https://github.com/AtlasClientMC
 
-### Stage A — upstream and licensing audit
+These repositories do not establish a supported, version-independent Minecraft Android extension API. In particular, an upstream project's license or successful boot on another Bedrock build does not grant YOLA a compatible or permitted integration path.
 
-- Pin an exact upstream CaramelClient commit.
-- Audit its full dependency and submodule licenses, notices, and redistribution obligations; the top-level Apache-2.0 file alone does not establish the license of every dependency.
-- Compare Android manifest, package identity, Gradle/NDK versions, storage handling, APK import, process host, and native loader against YOLA.
-- Preserve attribution and notices for all reused or modified files.
+## Reopen condition
 
-### Stage B — build and boot proof
-
-- Build a separate YOLA integration branch for arm64-v8a.
-- Import a user-supplied licensed game APK.
-- Prove a clean game boot on a physical Android device before adding hooks or HUD.
-- Capture logcat and native crash diagnostics; verify relaunch and world loading.
-
-### Stage C — in-game rendering proof
-
-- Add one minimal ImGui menu rendered on the game's own GL context.
-- Verify touch input, pause/resume, orientation, surface recreation, and back navigation.
-- Test with the exact Bedrock 1.26.40 build before declaring it supported.
-
-### Stage D — real module adapters
-
-Implement modules one at a time, each with a version/build gate and a live-data source:
-- FPS from the actual game frame/present path;
-- coordinates from the local player/game state;
-- keystrokes from the actual input path;
-- crosshair from the in-game render path;
-- CPS from actual touch/input events;
-- armor from the local player inventory/equipment state;
-- performance controls only where the game/runtime exposes a safe, measurable setting.
-
-## Acceptance gates
-
-YOLA is not "Atlas/Flarial-like" until all of these pass on a physical Samsung device and the exact Minecraft build:
-
-- game is launched by YOLA's host, not by the ordinary external package launch intent;
-- ClickGUI is drawn inside the Minecraft gameplay surface;
-- HUD values come from live game state and are not preview constants;
-- touch and physical input work without blocking gameplay;
-- the game can enter and leave a world and relaunch without a crash;
-- unsupported versions disable native adapters instead of applying guessed offsets.
-
-## Current status
-
-Stage B0 is now implemented on the `feature/yola-game-apk-import` branch: YOLA 0.7.0 can import a user-provided single Bedrock APK into app-private storage, compare its signing identity with the installed Minecraft package when available, resolve its build label, validate the ARM64 ELF format, extract all `lib/arm64-v8a/*.so` files into a private staging directory, record per-file SHA-256 fingerprints, parse ELF `DT_NEEDED`/`DT_SONAME`, and derive a dependency-first order for APK-bundled libraries. Details and limitations are in [GAME_APK_IMPORT.md](GAME_APK_IMPORT.md).
-
-This is still an import/staging step only. It does not independently pin Microsoft's publisher certificate, run the imported game, or provide a native game-process host. Extracted libraries remain inert files; the future host must verify every stored digest before loading. The normal launch button still starts an already-installed Minecraft app externally. No native host, game-process runtime, in-game GL renderer, Bedrock 1.26.40 support, or Samsung device compatibility is claimed. The existing YOLA 0.6.0 APK remains a launcher with an in-app preview. No native host, game-process runtime, in-game GL renderer, Bedrock 1.26.40 support, or Samsung device compatibility is claimed by this document.
+Reopen this migration plan only after identifying a documented integration surface that meets every current product constraint and demonstrating it on a physical Android device. Record the exact Minecraft `versionName`, `longVersionCode`, Android release, ABI, rendering/input path and reproducible test evidence before implementing any in-game feature.
