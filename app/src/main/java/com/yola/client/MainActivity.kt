@@ -65,7 +65,8 @@ private val Accent = Color(0xFFAE80FF)
 private val Success = Color(0xFF68D9A8)
 
 private data class MinecraftInstallation(
-    val versionName: String?
+    val versionName: String?,
+    val versionCode: Long
 )
 
 private data class DeviceCompatibility(
@@ -93,6 +94,8 @@ class MainActivity : ComponentActivity() {
     private var runtimePreflight by mutableStateOf<MinecraftPackagePreflight?>(null)
     private var isImportingGame by mutableStateOf(false)
     private var isRestoringImportedGame by mutableStateOf(false)
+    private var waitingForMinecraftReturn = false
+    private var launcherSessionMessage by mutableStateOf<String?>(null)
     private val importExecutor = Executors.newSingleThreadExecutor()
     private val gameApkPicker = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -111,6 +114,7 @@ class MainActivity : ComponentActivity() {
             YolaLauncherApp(
                 installation = minecraftInstallation,
                 statusMessage = statusMessage,
+                launcherSessionMessage = launcherSessionMessage,
                 deviceCompatibility = deviceCompatibility,
                 nativeRuntimeStatus = nativeRuntimeStatus,
                 modules = modules,
@@ -131,7 +135,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        val returnedFromMinecraft = waitingForMinecraftReturn
+        waitingForMinecraftReturn = false
         refreshMinecraftInstallation()
+        if (returnedFromMinecraft) {
+            launcherSessionMessage =
+                "YOLA снова активна. Настройки профиля сохранены; игровой процесс Minecraft в этой версии пока не подключён к YOLA."
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -145,7 +155,10 @@ class MainActivity : ComponentActivity() {
             } else {
                 packageManager.getPackageInfo(MINECRAFT_PACKAGE, 0)
             }
-            MinecraftInstallation(packageInfo.versionName)
+            MinecraftInstallation(
+                versionName = packageInfo.versionName,
+                versionCode = packageInfo.longVersionCode
+            )
         } catch (_: PackageManager.NameNotFoundException) {
             null
         }
@@ -324,8 +337,9 @@ class MainActivity : ComponentActivity() {
                     importedGame = result
                     runtimePreflight = preflight
                     isImportingGame = false
-                    statusMessage =
-                        "APK Bedrock ${result.versionName} сохранён в приватной папке YOLA. Это пока не означает, что игра уже запускается через YOLA."
+                    statusMessage = null
+                    launcherSessionMessage =
+                        "APK Bedrock ${result.versionName} сохранён для статического анализа. Для запуска игры импорт не требуется."
                 }
             } catch (error: Exception) {
                 runOnUiThread {
@@ -344,16 +358,21 @@ class MainActivity : ComponentActivity() {
     private fun launchMinecraft() {
         val launchIntent = packageManager.getLaunchIntentForPackage(MINECRAFT_PACKAGE)
         if (launchIntent == null) {
-            statusMessage = "Minecraft найден, но Android не предоставил экран для запуска. Проверьте установку игры."
+            waitingForMinecraftReturn = false
+            statusMessage = "Minecraft найден, но Android не предоставил экран запуска. Проверьте установку игры."
             return
         }
 
         try {
+            launcherSessionMessage = null
+            waitingForMinecraftReturn = true
             startActivity(launchIntent)
             statusMessage = null
         } catch (_: ActivityNotFoundException) {
+            waitingForMinecraftReturn = false
             statusMessage = "Android не смог открыть Minecraft. Проверьте, что игра установлена и обновлена."
         } catch (_: SecurityException) {
+            waitingForMinecraftReturn = false
             statusMessage = "Android запретил запуск Minecraft. Откройте игру вручную и проверьте её разрешения."
         }
     }
@@ -388,6 +407,7 @@ class MainActivity : ComponentActivity() {
 private fun YolaLauncherApp(
     installation: MinecraftInstallation?,
     statusMessage: String?,
+    launcherSessionMessage: String?,
     deviceCompatibility: DeviceCompatibility?,
     nativeRuntimeStatus: String,
     modules: List<YolaModule>,
@@ -463,7 +483,7 @@ private fun YolaLauncherApp(
                                     when {
                                         installation == null -> "Проверьте установку Minecraft из Google Play."
                                         installation.versionName.isNullOrBlank() -> "Пакет Minecraft обнаружен; версия не указана."
-                                        else -> "Версия пакета: ${installation.versionName}"
+                                        else -> "Версия: ${installation.versionName} • versionCode ${installation.versionCode}"
                                     },
                                     color = Muted,
                                     fontSize = 12.sp
@@ -496,7 +516,7 @@ private fun YolaLauncherApp(
                             colors = ButtonDefaults.buttonColors(containerColor = Accent)
                         ) {
                             Text(
-                                if (installation != null) "ЗАПУСТИТЬ MINECRAFT ВНЕШНЕ" else "ОТКРЫТЬ GOOGLE PLAY",
+                                if (installation != null) "ЗАПУСТИТЬ MINECRAFT" else "УСТАНОВИТЬ MINECRAFT",
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 0.5.sp
                             )
@@ -511,6 +531,13 @@ private fun YolaLauncherApp(
                             Text("ПРОВЕРИТЬ УСТАНОВКУ")
                         }
 
+                        Text(
+                            "Импорт APK не нужен для запуска. Эта дополнительная функция только сохраняет копию игры и проверяет её структуру; она не подключает модули YOLA к Minecraft.",
+                            color = Muted,
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp
+                        )
+
                         OutlinedButton(
                             onClick = onImportGameApk,
                             enabled = !isImportingGame && !isRestoringImportedGame,
@@ -522,7 +549,7 @@ private fun YolaLauncherApp(
                                 when {
                                     isRestoringImportedGame -> "ПРОВЕРКА СОХРАНЁННОГО APK..."
                                     isImportingGame -> "ИМПОРТ APK..."
-                                    else -> "ВЫБРАТЬ APK MINECRAFT BEDROCK"
+                                    else -> "ДОПОЛНИТЕЛЬНО: АНАЛИЗ APK BEDROCK"
                                 }
                             )
                         }
@@ -530,17 +557,13 @@ private fun YolaLauncherApp(
                         if (importedGame != null) {
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
-                                    "ИМПОРТИРОВАНО: BEDROCK ${importedGame.buildVersion ?: importedGame.versionName}",
+                                    "APK ДЛЯ СТАТИЧЕСКОГО АНАЛИЗА: ${importedGame.buildVersion ?: importedGame.versionName}",
                                     color = Success,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    if (importedGame.buildVersion?.startsWith("1.26.40.") == true) {
-                                        "Целевая ветка 1.26.40 распознана. Поддержка YOLA ещё не подтверждена."
-                                    } else {
-                                        "Точная сборка 1.26.40 не подтверждена. Runtime должен отказать в применении неподходящих правил."
-                                    },
+                                    "Версия распознана по метаданным APK. Совместимость с YOLA не подтверждена; импорт не влияет на запуск установленной игры.",
                                     color = Muted,
                                     fontSize = 11.sp,
                                     lineHeight = 16.sp
@@ -1026,6 +1049,16 @@ private fun YolaLauncherApp(
                             Text("ОТКРЫТЬ YOLA CLICKGUI + HUD EDITOR")
                         }
                     }
+                }
+
+                if (!launcherSessionMessage.isNullOrBlank()) {
+                    Text(
+                        text = launcherSessionMessage,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                        color = Muted,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp
+                    )
                 }
 
                 if (!statusMessage.isNullOrBlank()) {

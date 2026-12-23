@@ -1,6 +1,6 @@
 # Android Bedrock host: verified boundary
 
-## Current state (YOLA 0.9.6)
+## Current state (YOLA 0.9.7)
 
 YOLA imports and verifies a user-provided single APK, extracts the ARM64 `.so` files into private storage, validates each ELF header and hash, and performs read-only inspection of the APK's DEX and manifest metadata.
 
@@ -24,6 +24,12 @@ The preflight reports:
 - whether the imported signing identity matched the Minecraft package installed on the same device; a mismatch does not block static inspection, but the APK remains unverified.
 
 It does **not** create a DEX class loader, define imported classes, instantiate an imported Activity, execute DEX code, load native libraries, call any ELF symbol, or start Minecraft. A method without a matching export in the root library is not necessarily unresolved: the game may use `RegisterNatives`, another packaged library, or a non-exported symbol. Malformed optional ELF symbol/hash metadata is shown as a diagnostic and does not block otherwise valid dependency inventory. The hierarchy check is static structural evidence only; a `GameActivity` superclass does not establish that a host can safely reuse the game Activity or native startup lifecycle.
+
+## Companion-launcher flow
+
+The normal launch path does not consume an imported APK. Minecraft must already be installed under `com.mojang.minecraftpe`; YOLA resolves the installed application's launch intent through the public Android PackageManager API and starts that application. The installed package's version name and version code are shown as package metadata, not as a certification that the build is supported.
+
+When YOLA becomes active again after requesting a Minecraft launch, it can report that control returned to the launcher. This lifecycle event does not prove that a world was entered or provide game/player/world data. In-app module toggles remain local YOLA profile settings until a documented game integration exists.
 
 ## Activity native entrypoint metadata
 
