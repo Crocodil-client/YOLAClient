@@ -522,7 +522,7 @@ private fun YolaLauncherApp(
                                 when {
                                     isRestoringImportedGame -> "ПРОВЕРКА СОХРАНЁННОГО APK..."
                                     isImportingGame -> "ИМПОРТ APK..."
-                                    else -> "ИМПОРТИРОВАТЬ ЛИЦЕНЗИОННЫЙ APK BEDROCK"
+                                    else -> "ВЫБРАТЬ APK MINECRAFT BEDROCK"
                                 }
                             )
                         }

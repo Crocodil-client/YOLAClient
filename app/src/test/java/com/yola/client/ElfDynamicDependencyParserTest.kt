@@ -31,6 +31,29 @@ class ElfDynamicDependencyParserTest {
         }
     }
 
+
+    @Test
+    fun malformedOptionalGnuHashDoesNotBreakDependencyInventory() {
+        withTempDirectory { root ->
+            val elf = File(root, "malformed-gnu-symbol-hash.so")
+            elf.writeBytes(
+                createElf(
+                    needed = listOf("libc.so"),
+                    exportedSymbols = listOf(TestSymbol("JNI_OnLoad")),
+                    hashStyle = HashStyle.GNU,
+                    invalidGnuHashBucket = true
+                )
+            )
+
+            val result = ElfDynamicDependencyParser.parse(elf)
+
+            assertEquals(listOf("libc.so"), result.neededLibraries)
+            assertEquals(null, result.dynamicSymbolCount)
+            assertTrue(result.exportedFunctionSymbols.isEmpty())
+            assertTrue(result.dynamicSymbolParseDiagnostic.orEmpty().contains("индекс символа вне лимита"))
+        }
+    }
+
     @Test
     fun readsOnlyDefinedVisibleGlobalFunctionSymbolsFromSysvHash() {
         withTempDirectory { root ->
@@ -87,6 +110,32 @@ class ElfDynamicDependencyParserTest {
                 ),
                 result.exportedFunctionSymbols
             )
+        }
+    }
+
+
+    @Test
+    fun readsImportedAndExportedFunctionsFromGnuHashTable() {
+        withTempDirectory { root ->
+            val elf = File(root, "gnu-imported-and-exported.so")
+            elf.writeBytes(
+                createElf(
+                    needed = listOf("libandroid.so"),
+                    exportedSymbols = listOf(
+                        TestSymbol("visible_export"),
+                        TestSymbol("undefined_import", sectionIndex = 0),
+                        TestSymbol("hidden_import", sectionIndex = 0, visibility = 2),
+                        TestSymbol("local_import", sectionIndex = 0, info = 0x02)
+                    ),
+                    hashStyle = HashStyle.GNU
+                )
+            )
+
+            val result = ElfDynamicDependencyParser.parse(elf)
+
+            assertEquals(5, result.dynamicSymbolCount)
+            assertEquals(listOf("visible_export"), result.exportedFunctionSymbols)
+            assertEquals(listOf("undefined_import"), result.importedFunctionSymbols)
         }
     }
 
@@ -195,7 +244,8 @@ class ElfDynamicDependencyParserTest {
         invalidNeededOffset: Boolean = false,
         exportedSymbols: List<TestSymbol> = emptyList(),
         hashStyle: HashStyle = HashStyle.SYSV,
-        invalidSymbolHash: Boolean = false
+        invalidSymbolHash: Boolean = false,
+        invalidGnuHashBucket: Boolean = false
     ): ByteArray {
         val stringTable = ArrayList<Byte>()
         stringTable.add(0.toByte())
@@ -306,7 +356,11 @@ class ElfDynamicDependencyParserTest {
                     data.putInt(hashOffset + 8, 1) // bloom_size
                     data.putInt(hashOffset + 12, 5) // bloom_shift
                     data.putLong(hashOffset + 16, 0L) // bloom filter, unused by the reader
-                    data.putInt(hashOffset + 24, if (exportedSymbols.isEmpty()) 0 else 1)
+                    data.putInt(hashOffset + 24, when {
+                        invalidGnuHashBucket -> 2_000_000
+                        exportedSymbols.isEmpty() -> 0
+                        else -> 1
+                    })
                     exportedSymbols.indices.forEach { index ->
                         val hashValue = (index + 2) * 2
                         val terminated = if (index == exportedSymbols.lastIndex) hashValue or 1 else hashValue
