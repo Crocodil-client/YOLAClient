@@ -4,7 +4,7 @@
 
 YOLA must be a **standalone Android launcher application**, not a mod that has to be imported into LeviLauncher and not an Android overlay. The user opens YOLA Launcher, sees the Minecraft installation, and starts Minecraft from YOLA.
 
-The first reported target is Minecraft Bedrock Android 1.26.40. The exact device model and installed package build still need real-device verification.
+YOLA has not declared a supported Bedrock build. Atlas's public site listed 26.62 as its current supported version on December 23, 2026; this is a competitor compatibility claim, not evidence of YOLA support. Select a YOLA target only after the installed package build and a permitted integration path are verified on a physical device.
 
 ## Current implementation after the launcher reset
 
@@ -13,7 +13,7 @@ The `main` application is Kotlin + Jetpack Compose and has its own Android appli
 The launcher currently:
 
 - checks for the standard Minecraft Android package `com.mojang.minecraftpe`;
-- reads the package version name when available;
+- reads the installed package `versionName` and `longVersionCode`, and clearly labels YOLA in-game compatibility as unverified;
 - launches the game with Android's public `PackageManager.getLaunchIntentForPackage()` API;
 - opens the Google Play listing if the game is not detected;
 - does not request `SYSTEM_ALERT_WINDOW`;
@@ -57,12 +57,12 @@ Do not label a resource pack, behavior pack, external overlay, or LeviLauncher m
 - [x] The launcher does not require overlay permission or a third-party launcher.
 - [x] The launcher APK build is automated with GitHub Actions.
 - [ ] Verify installation detection and game launch on the target Samsung device.
-- [ ] Verify the installed Minecraft package name and exact 1.26.40 build on that device.
+- [ ] Record the installed Minecraft package name, `versionName`, `longVersionCode`, Android release and ABI on each test device.
 
 ### In-game client milestone
 
 - [ ] Select and document a supported integration surface.
-- [ ] Prove in-game rendering and input handling on Minecraft 1.26.40.
+- [ ] Prove in-game rendering and input handling on one explicitly selected and documented Bedrock build.
 - [ ] Add one minimal in-game module and verify its runtime behavior.
 - [ ] Only then expand the module manager and HUD.
 
@@ -139,6 +139,18 @@ References:
 - [ ] Only then expand the in-game module menu and HUD.
 
 A successful Gradle build proves APK compilation, not game launch or in-game integration. Physical-device checks remain mandatory.
+
+## Atlas Android research (checked 2026-12-23)
+
+The current Atlas Google Play listing says Minecraft from Google Play is required and describes Atlas as a launcher with in-game features. The official Atlas website describes launching Minecraft through Atlas and currently lists Bedrock 26.62. The official Atlas GitHub organization exposes a Dobby fork described as a multi-platform hook framework, plus translations and an old website repository. The existence of that fork alone does not prove that the released Android app uses Dobby or reveal its runtime integration method.
+
+The Latite website, from the same developer ecosystem, describes its Windows client as a DLL client and explicitly says DLL injection is not a mobile strategy; it only says Atlas uses an alternative strategy without documenting it. Therefore, the Android implementation path remains unverified from public source material. YOLA must not copy or assume an undocumented hook/loader design, and must not call its companion launch flow an in-game integration.
+
+Sources:
+- https://play.google.com/store/apps/details?id=net.atlasclient.atlaspe
+- https://atlasclient.net/downloads
+- https://github.com/AtlasClientMC
+- https://latite.net/ (FAQ, question 13)
 
 ## YOLA workspace prototype
 

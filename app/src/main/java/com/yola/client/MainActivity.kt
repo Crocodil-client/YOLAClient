@@ -482,8 +482,7 @@ private fun YolaLauncherApp(
                                 Text(
                                     when {
                                         installation == null -> "Проверьте установку Minecraft из Google Play."
-                                        installation.versionName.isNullOrBlank() -> "Пакет Minecraft обнаружен; версия не указана."
-                                        else -> "Версия: ${installation.versionName} • versionCode ${installation.versionCode}"
+                                        else -> "versionName: ${installation.versionName ?: "не указан"} • versionCode: ${installation.versionCode}"
                                     },
                                     color = Muted,
                                     fontSize = 12.sp
@@ -505,6 +504,15 @@ private fun YolaLauncherApp(
                                     fontWeight = FontWeight.Bold
                                 )
                             }
+                        }
+
+                        if (installation != null) {
+                            Text(
+                                "YOLA пока не подтвердила совместимость этой сборки с внутриигровыми функциями. Запуск Minecraft доступен отдельно.",
+                                color = Muted,
+                                fontSize = 11.sp,
+                                lineHeight = 16.sp
+                            )
                         }
 
                         Button(

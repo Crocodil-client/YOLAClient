@@ -4,7 +4,7 @@ YOLA is a standalone Android launcher project for Minecraft Bedrock. Its longer-
 
 ## Current version
 
-- App version: **0.9.7** (versionCode 34)
+- App version: **0.9.8** (versionCode 35)
 - Android application ID: `com.yola.client`
 - Minimum Android version: Android 9 (API 28)
 - Compile / target SDK: 35
@@ -15,7 +15,7 @@ The launcher version shown in the UI is read from the generated Android `BuildCo
 
 ## Launcher flow
 
-YOLA's primary flow follows the companion-launcher model: Minecraft Bedrock must already be installed as the Android package `com.mojang.minecraftpe`. YOLA reads the installed package's version metadata and starts it through Android's public `PackageManager.getLaunchIntentForPackage` / activity launch flow. Importing another APK is optional and is used only for read-only diagnostics; it is not needed to launch the installed game.
+YOLA's primary flow follows the companion-launcher model: Minecraft Bedrock must already be installed as the Android package `com.mojang.minecraftpe`. YOLA reads the installed package's `versionName` and `longVersionCode`, then starts it through Android's public `PackageManager.getLaunchIntentForPackage` / activity launch flow. The UI explicitly marks in-game YOLA compatibility as unverified. Importing another APK is optional and is used only for read-only diagnostics; it is not needed to launch the installed game.
 
 The launcher can confirm that Android accepted the launch request and that the user later returned to YOLA. It cannot infer world state, player data, or whether a game session entered a world. Module profiles are currently YOLA-side settings and do not alter Minecraft. The in-app HUD/ClickGUI remains a preview.
 
@@ -48,6 +48,7 @@ The launcher can confirm that Android accepted the launch request and that the u
 - Provides a draggable HUD layout editor with per-widget position persistence; the canvas is a YOLA preview and is not rendered over Minecraft.
 - Shows an in-app HUD / module preview scene that is separate from Minecraft.
 - Displays advisory device diagnostics: Android API level, supported ABIs, system-reported OpenGL ES version, physical RAM and free private storage.
+- Displays the installed Minecraft `versionName` and `longVersionCode`; explicitly warns that YOLA's in-game integration has not been validated for that build.
 
 Profile import/export currently covers the module configuration JSON. HUD widget positions remain device-local layout preferences and are not yet bundled into exported profiles.
 
@@ -69,7 +70,7 @@ Android isolates applications in separate processes and UIDs. YOLA does not inje
 
 ## Compatibility and trust
 
-Minecraft Bedrock Android **1.26.40** is an intended compatibility target, not a verified support claim. Samsung device support is also unverified. No physical-device test results are currently claimed.
+YOLA currently has **no declared or device-verified supported Bedrock build**. The Atlas Client website listed Bedrock **26.62** as its current supported version on December 23, 2026; that is Atlas's compatibility claim, not a YOLA support claim ([Atlas](https://atlasclient.net/downloads)). Samsung device support is also unverified. No physical-device test results are currently claimed.
 
 The RAM, OpenGL ES and storage thresholds shown by YOLA are preliminary YOLA preflight heuristics, not official Minecraft requirements or certification.
 

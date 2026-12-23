@@ -1,6 +1,6 @@
 # Android Bedrock host: verified boundary
 
-## Current state (YOLA 0.9.7)
+## Current state (YOLA 0.9.8)
 
 YOLA imports and verifies a user-provided single APK, extracts the ARM64 `.so` files into private storage, validates each ELF header and hash, and performs read-only inspection of the APK's DEX and manifest metadata.
 
@@ -24,6 +24,18 @@ The preflight reports:
 - whether the imported signing identity matched the Minecraft package installed on the same device; a mismatch does not block static inspection, but the APK remains unverified.
 
 It does **not** create a DEX class loader, define imported classes, instantiate an imported Activity, execute DEX code, load native libraries, call any ELF symbol, or start Minecraft. A method without a matching export in the root library is not necessarily unresolved: the game may use `RegisterNatives`, another packaged library, or a non-exported symbol. Malformed optional ELF symbol/hash metadata is shown as a diagnostic and does not block otherwise valid dependency inventory. The hierarchy check is static structural evidence only; a `GameActivity` superclass does not establish that a host can safely reuse the game Activity or native startup lifecycle.
+
+## Atlas Android research (checked 2026-12-23)
+
+Atlas publicly documents the user-facing model: the installed Google Play Minecraft app is required, Minecraft is launched through Atlas, and an in-game mod menu provides client features. Its official site listed Bedrock 26.62 as current on the date checked. The public Atlas GitHub organization exposes a Dobby fork described as a hook framework, but this is not proof that the Android release uses it. Latite's FAQ says its Windows DLL injection approach is not a mobile strategy and only states that Atlas uses a different mobile strategy; it does not document that strategy.
+
+No public, supported Android extension API or detailed Atlas implementation contract was identified in these materials. The YOLA companion-launcher code therefore must not infer game integration from a successful external Activity launch. With the current restrictions (no system overlay, no injection into the separately installed Minecraft process, and no APK modification), a live in-game HUD/game-state bridge remains an unresolved feasibility gate.
+
+Sources:
+- https://play.google.com/store/apps/details?id=net.atlasclient.atlaspe
+- https://atlasclient.net/downloads
+- https://github.com/AtlasClientMC
+- https://latite.net/ (FAQ, question 13)
 
 ## Companion-launcher flow
 
